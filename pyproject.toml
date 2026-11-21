@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "primate-bioacoustic-generation"
+version = "0.1.0"
+description = "Bioacoustic Generation of Primates calls using Diffusion Transformers and neural audio codecs"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch>=2.0",
+    "torchaudio>=2.0",
+    "torchcodec",
+    "numpy",
+    "soundfile>=0.12",
+    "encodec",
+    "diffusers",
+    "hydra-core>=1.3",
+    "wandb",
+    "taiprimates",
+    "omegaconf>=2.3.1",
+]
+
+[project.optional-dependencies]
+dac = ["descript-audio-codec"]
+eval = ["avex", "scikit-learn", "pandas"]
+notebooks = ["ipykernel", "matplotlib", "pandas"]
+dev = ["pytest"]
+all = [
+    "avex",
+    "scikit-learn",
+    "pandas",
+    "ipykernel",
+    "matplotlib",
+    "pytest",
+    "transformers",
+    "peft",
+    "accelerate",
+    "safetensors",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv]
+override-dependencies = ["protobuf>=3.20.2"]
+
+[tool.uv.sources]
+taiprimates = { path = "external/bio-acoustics-main", editable = true }
+encodec = { git = "https://github.com/facebookresearch/encodec.git" }
+descript-audio-codec = { git = "https://github.com/descriptinc/descript-audio-codec.git" }

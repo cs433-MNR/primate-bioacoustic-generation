@@ -1,1 +1,38 @@
-# primate-bioacoustic-generation
+# Bioacoustic Generation of Primate Calls
+
+
+## Structure
+
+### Installation
+
+Requires **Python 3.12** and the external `taiprimates` repository placed in `external/bio-acoustics-main/`.
+
+#### Option 1: Using `uv` (Recommended)
+
+```bash
+uv venv --python 3.12
+uv sync
+```
+
+Optional extras can be installed all at once or individually:
+
+```bash
+uv sync --all-extras       # install all optional extras (eval, notebooks, dac)
+uv sync --extra eval       # AVEX evaluation
+uv sync --extra notebooks  # Jupyter + matplotlib (for src/viewer/)
+uv sync --extra dac        # Descript Audio Codec (DAC)
+```
+
+> **Note:** `pyproject.toml` forces `protobuf>=3.20.2` via `[tool.uv] override-dependencies` to resolve a version conflict between `descript-audiotools` (`protobuf<3.20`) and `avex` (`protobuf>=3.20.2`).
+
+#### Option 2: Without `uv` (`pip`)
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip setuptools wheel
+pip install -r requirements.txt
+```
+
+
+

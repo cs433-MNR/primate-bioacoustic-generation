@@ -1,0 +1,9 @@
+# For users without uv:
+#   python3.12 -m venv .venv && source .venv/bin/activate
+#   pip install --upgrade pip setuptools wheel
+#   pip install -r requirements.txt
+
+git+https://github.com/facebookresearch/encodec.git
+git+https://github.com/descriptinc/descript-audio-codec.git
+-e ./external/bio-acoustics-main
+-e .
