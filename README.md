@@ -1,9 +1,27 @@
 # Bioacoustic Generation of Primate Calls
 
 
-## Structure
+## Repository Organization
 
-### Installation
+```text
+.
+├── configs/            # YAML configuration files (Hydra / OmegaConf)
+├── data/               # Local datasets (gitignored, e.g. data/DataTaiNationalPark/)
+├── external/           # External repositories (gitignored, e.g. external/bio-acoustics-main/)
+├── out/                # Generated outputs, checkpoints, and artifacts (gitignored)
+└── src/                # Python package source
+    ├── monitoring/     # Experiment tracking and W&B logging (wandb_logger.py)
+    ├── utils/          # Shared audio and general utilities (audio.py, utils.py)
+    └── viewer/         # Audio plotting and visualization helpers (audio_plots.py)
+```
+
+### Setup Notes
+- **`external/`**: Place the external `taiprimates` repository at `external/bio-acoustics-main/` before installing dependencies (`pyproject.toml` references it as an editable local source).
+- **`data/`**: Store raw and processed datasets here (e.g., `data/DataTaiNationalPark/`).
+- **`configs/`**: Place your YAML config files here for running experiments.
+
+
+## Installation
 
 Requires **Python 3.12** and the external `taiprimates` repository placed in `external/bio-acoustics-main/`.
 
