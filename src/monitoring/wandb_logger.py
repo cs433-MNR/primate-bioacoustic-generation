@@ -1,7 +1,6 @@
 """Reusable Weights & Biases (W&B) experiment monitor for bioacoustic generation models.
 
-Designed to be architecture-agnostic so it can be shared across `src/dit/` and any
-future generative architectures.
+Designed to be architecture-agnostic so it can be shared across any future generative architectures.
 """
 
 from typing import Any, Callable, Mapping, Sequence
@@ -28,8 +27,7 @@ def log_wandb_audio_samples(
 
     Args:
         wandb_mod: Imported `wandb` module with an active run.
-        sample_latent_fn: Callable `(species_idx_tensor, call_idx_tensor) -> z_norm`
-            returning normalized latents of shape `(1, T_lat, D_lat)`.
+        sample_latent_fn: Callable `(species_idx_tensor, call_idx_tensor) -> z_norm` returning normalized latents of shape `(1, T_lat, D_lat)`.
         decode_fn: Callable `z -> wav` decoding un-normalized latents `(1, T_lat, D_lat)`
             into a mono waveform tensor.
         sample_rate (int): Output waveform sample rate in Hz.

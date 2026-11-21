@@ -1,0 +1,22 @@
+# Dataset encoding configuration for Meta EnCodec (24 kHz mono, 75 Hz, d_lat=128)
+#
+# Usage:
+#   python src/dataset/encode.py --config-name encodec
+#   python src/dataset/encode.py --config-name encodec max_items=20
+
+device: auto
+
+codec: encodec
+codec_kwargs:
+  bandwidth: 6.0
+
+clips_dir: clips_denoised_075
+cache: out/latents_encodec.pt
+max_sec: 3.0
+max_items: null
+seed: 42
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null

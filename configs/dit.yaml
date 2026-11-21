@@ -1,0 +1,70 @@
+# Hydra configuration for SmallAudioDiT (data precomputation, training, W&B monitoring, generation)
+#
+# Usage examples:
+#   python src/dataset/encode.py --config-name encodec
+#   python src/dataset/encode.py --config-name test_subset
+#   python src/dit/train.py
+#   python src/dit/train.py wandb.enabled=true train.epochs=500
+#   python src/dit/train.py --config-name custom_dit
+#   python src/dit/generation.py generation.species=Diana generation.call_type=Alarm
+
+device: auto
+
+data:
+  codec: encodec
+  clips_dir: clips_denoised_075
+  cache: out/latents_${data.codec}.pt
+  max_sec: 3.0
+
+model:
+  d_model: 256
+  n_layers: 6
+  n_heads: 4
+
+train:
+  cache: ${data.cache}
+  ckpt: out/dit/dit_${data.codec}.pt
+  epochs: 300
+  batch_size: 32
+  lr: 3e-4
+  weight_decay: 1e-2
+  betas: [0.9, 0.95]
+  eta_min: 1e-6
+  grad_clip: 1.0
+  cfg_drop: 0.15
+  ema_decay: 0.999
+  save_every: 50
+
+wandb:
+  enabled: false
+  project: taiprimates-dit
+  entity: null
+  run_name: null
+  mode: online
+  sample_every: 50
+  preview_pairs:
+    - [Diana, Alarm]
+    - [Badius, Contact]
+  preview_steps: 20
+  preview_cfg_species: 3.0
+  preview_cfg_call: 3.0
+  preview_seed: 42
+
+generation:
+  ckpt: ${train.ckpt}
+  out_dir: out/dit/audio_out
+  species: Diana
+  call_type: Alarm
+  n_samples: 4
+  duration: 3.0
+  steps: 20
+  cfg_species: 3.0
+  cfg_call: 3.0
+  source_wav: null
+  strength: 0.6
+  seed: null
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null

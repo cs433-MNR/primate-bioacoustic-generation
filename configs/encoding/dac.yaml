@@ -1,0 +1,22 @@
+# Dataset encoding configuration for Descript Audio Codec (DAC, 24 kHz mono, d_lat=1024)
+#
+# Usage:
+#   python src/dataset/encode.py --config-name dac
+#   python src/dataset/encode.py --config-name dac max_items=20
+
+device: auto
+
+codec: dac
+codec_kwargs:
+  model_type: 24khz
+
+clips_dir: clips_denoised_075
+cache: out/latents_dac.pt
+max_sec: 3.0
+max_items: null
+seed: 42
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null

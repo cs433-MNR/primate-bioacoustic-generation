@@ -1,0 +1,22 @@
+# Quick subset encoding config (20 stratified items) for testing the pipeline
+#
+# Usage:
+#   python src/dataset/encode.py --config-name test_subset
+#   python src/dataset/encode.py --config-name test_subset codec=dac
+#   python src/dataset/encode.py --config-name test_subset max_items=50
+
+device: auto
+
+codec: encodec
+codec_kwargs: {}
+
+clips_dir: clips_denoised_075
+cache: out/latents_${codec}_subset${max_items}.pt
+max_sec: 3.0
+max_items: 20
+seed: 42
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null

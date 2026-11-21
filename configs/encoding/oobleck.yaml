@@ -1,0 +1,23 @@
+# Dataset encoding configuration for Autoencoder Oobleck (Stable Audio Open VAE, 44.1 kHz stereo, d_lat=64)
+#
+# Usage:
+#   python src/dataset/encode.py --config-name oobleck
+#   python src/dataset/encode.py --config-name oobleck max_items=20
+
+device: auto
+
+codec: oobleck
+codec_kwargs:
+  model_id: stabilityai/stable-audio-open-1.0
+  subfolder: vae
+
+clips_dir: clips_denoised_075
+cache: out/latents_oobleck.pt
+max_sec: 3.0
+max_items: null
+seed: 42
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null
