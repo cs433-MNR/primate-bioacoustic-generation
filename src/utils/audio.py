@@ -1,14 +1,28 @@
-"""Shared audio loading, channel-matching, shape normalization, and resampling utilities."""
+"""Shared audio I/O (`soundfile`), channel-matching, shape normalization, and resampling utilities."""
 
 from pathlib import Path
 from typing import Optional, Tuple, Union
 
 import numpy as np
+import soundfile as sf
 import torch
 import torchaudio
 
 WaveformLike = Union[torch.Tensor, np.ndarray]
 AudioSource = Union[str, Path, WaveformLike, Tuple[WaveformLike, int]]
+
+
+def get_audio_info(path: Union[str, Path]) -> Tuple[int, int]:
+    """Read `(sample_rate, num_frames)` from an audio file header without decoding samples.
+
+    Args:
+        path (str | Path): Path to the audio file.
+
+    Returns:
+        tuple[int, int]: `(sample_rate, num_frames)`.
+    """
+    info = sf.info(str(path))
+    return int(info.samplerate), int(info.frames)
 
 
 def prepare_waveform(
@@ -78,8 +92,13 @@ def load_audio(
     target_channels: Optional[int] = 1,
     ndim: int = 2,
     device: Optional[Union[str, torch.device]] = None,
+    frame_offset: int = 0,
+    num_frames: int = -1,
 ) -> Tuple[torch.Tensor, int]:
     """Load or normalize audio from a file path, `(waveform, sr)` tuple, or tensor/array.
+
+    Uses `soundfile.read` for file I/O, supporting optional slice loading via `frame_offset`
+    and `num_frames` without decoding the full file.
 
     Args:
         audio: File path (`str | Path`), `(waveform, sample_rate)` tuple, or in-memory
@@ -89,12 +108,23 @@ def load_audio(
         target_channels (int | None, optional): Target channels (`1`, `2`, or `None`). Defaults to 1.
         ndim (int, optional): Output tensor rank (`1`, `2`, or `3`). Defaults to 2 `(C, T)`.
         device (str | torch.device | None, optional): Target torch device.
+        frame_offset (int, optional): Starting frame index when loading from a file path.
+            Defaults to 0.
+        num_frames (int, optional): Number of frames to read from a file path (`-1` reads to
+            end of file). Defaults to -1.
 
     Returns:
         tuple[torch.Tensor, int]: `(waveform, sample_rate)`.
     """
     if isinstance(audio, (str, Path)):
-        raw, item_sr = torchaudio.load(str(audio), channels_first=True)
+        data, item_sr = sf.read(
+            str(audio),
+            start=max(0, int(frame_offset)),
+            frames=int(num_frames),
+            dtype="float32",
+            always_2d=True,
+        )
+        raw: WaveformLike = torch.from_numpy(data.T.copy())  # (C, T)
     elif isinstance(audio, tuple) and len(audio) == 2:
         raw, item_sr = audio[0], int(audio[1])
     else:
@@ -102,6 +132,45 @@ def load_audio(
             raise ValueError("`sr` must be provided when passing an in-memory waveform.")
         raw, item_sr = audio, int(sr)
 
-    wav = prepare_waveform(raw, sr=item_sr, target_sr=target_sr, target_channels=target_channels, ndim=ndim, device=device)
+    wav = prepare_waveform(
+        raw,
+        sr=item_sr,
+        target_sr=target_sr,
+        target_channels=target_channels,
+        ndim=ndim,
+        device=device,
+    )
     out_sr = int(target_sr) if target_sr is not None else int(item_sr)
     return wav, out_sr
+
+
+def save_audio(path: Union[str, Path], wav: WaveformLike, sr: int) -> Path:
+    """Save a `(T,)`, `(C, T)`, or `(1, C, T)` waveform tensor/array to disk via `soundfile`.
+
+    Automatically creates parent directories if needed.
+
+    Args:
+        path (str | Path): Destination audio file path (e.g., `.wav`).
+        wav (torch.Tensor | np.ndarray): Waveform of shape `(T,)`, `(C, T)`, or `(1, C, T)`.
+        sr (int): Sample rate in Hz.
+
+    Returns:
+        Path: Path to the written audio file.
+    """
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    arr = wav.detach().cpu().numpy() if isinstance(wav, torch.Tensor) else np.asarray(wav)
+    arr = arr.astype(np.float32, copy=False)
+
+    if arr.ndim == 3:
+        if arr.shape[0] != 1:
+            raise ValueError(f"Expected batch size 1 for 3D waveform, got shape {arr.shape}")
+        arr = arr[0]
+    if arr.ndim == 2:
+        arr = arr.T  # (C, T) -> (T, C) for soundfile
+    elif arr.ndim != 1:
+        raise ValueError(f"Expected 1D, 2D, or 3D waveform, got shape {arr.shape}")
+
+    sf.write(str(out_path), arr, int(sr))
+    return out_path

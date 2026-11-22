@@ -13,7 +13,13 @@ dependencies = [
     "torchaudio>=2.0",
     "torchcodec",
     "numpy",
+    "pandas",
+    "scipy",
+    "scikit-learn",
     "soundfile>=0.12",
+    "noisereduce",
+    "tqdm",
+    "matplotlib",
     "encodec",
     "diffusers",
     "hydra-core>=1.3",
@@ -24,21 +30,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dac = ["descript-audio-codec"]
-eval = ["avex", "scikit-learn", "pandas"]
-notebooks = ["ipykernel", "matplotlib", "pandas"]
+eval = ["avex"]
+notebooks = ["ipykernel"]
 dev = ["pytest"]
-all = [
-    "avex",
-    "scikit-learn",
-    "pandas",
-    "ipykernel",
-    "matplotlib",
-    "pytest",
-    "transformers",
-    "peft",
-    "accelerate",
-    "safetensors",
-]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -50,3 +44,7 @@ override-dependencies = ["protobuf>=3.20.2"]
 taiprimates = { path = "external/bio-acoustics-main", editable = true }
 encodec = { git = "https://github.com/facebookresearch/encodec.git" }
 descript-audio-codec = { git = "https://github.com/descriptinc/descript-audio-codec.git" }
+
+
+[project.scripts]
+primate-extract = "dataset.extract_denoise:main"

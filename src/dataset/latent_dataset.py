@@ -1,21 +1,33 @@
-"""PyTorch Dataset and balanced DataLoader for precomputed codec latents."""
+"""PyTorch Dataset and DataLoaders for precomputed codec latents."""
 
 from collections import Counter
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 
 import torch
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
+
+from .split import SPLIT_TO_ID, VALID_SPLITS
 
 
 class CachedLatentDataset(Dataset):
     """Dataset serving z-score normalized precomputed codec latents and metadata.
 
+    Normalization uses the training-split `mean` and `std` stored in the `.pt` cache,
+    preventing validation/test leakage even when loading `split="val"` or `split="test"`.
+
     Args:
         cache_path (str | Path): Path to the `.pt` cache created by `dataset.encode`.
+        split (str | None, optional): Optional split filter (`"train"`, `"val"`, or `"test"`).
+            If `None`, loads all clips in the cache. Defaults to `None`.
     """
 
-    def __init__(self, cache_path: Union[str, Path]):
+    def __init__(self, cache_path: Union[str, Path], split: Optional[str] = None):
+        if split is not None and split not in SPLIT_TO_ID:
+            raise ValueError(
+                f"Invalid split {split!r}. Expected one of {VALID_SPLITS} or None."
+            )
+
         data = torch.load(Path(cache_path), map_location="cpu", weights_only=True)
         self.codec_name = data["codec"]
         self.codec_sr = int(data["codec_sr"])
@@ -23,10 +35,32 @@ class CachedLatentDataset(Dataset):
         self.max_frames = int(data["max_frames"])
         self.mean = data["mean"]
         self.std = data["std"]
-        self.latents = (data["latents"] - self.mean) / self.std
-        self.masks = data["masks"]
-        self.species = data["species"]
-        self.call_types = data["call_types"]
+        self.split = split
+
+        latents = (data["latents"] - self.mean) / self.std
+        masks = data["masks"]
+        species = data["species"]
+        call_types = data["call_types"]
+        splits = data.get("splits", None)
+
+        if split is not None:
+            if splits is None:
+                raise KeyError(
+                    f"Cache {cache_path} does not contain a 'splits' tensor. "
+                    "Re-run `src/dataset/encode.py` to generate a split-aware cache."
+                )
+            keep = splits == SPLIT_TO_ID[split]
+            latents = latents[keep]
+            masks = masks[keep]
+            species = species[keep]
+            call_types = call_types[keep]
+            splits = splits[keep]
+
+        self.latents = latents
+        self.masks = masks
+        self.species = species
+        self.call_types = call_types
+        self.splits = splits
 
     def __len__(self) -> int:
         return len(self.latents)
@@ -41,10 +75,10 @@ def make_balanced_loader(
     num_workers: int = 2,
     pin_memory: bool = True,
 ) -> DataLoader:
-    """Build a DataLoader with inverse-frequency sampling over `(species, call_type)` pairs.
+    """Build a training DataLoader with inverse-frequency sampling over `(species, call_type)`.
 
     Args:
-        dataset (CachedLatentDataset): Dataset of cached primate latents.
+        dataset (CachedLatentDataset): Training dataset of cached primate latents.
         batch_size (int): Batch size.
         num_workers (int, optional): DataLoader worker count. Defaults to 2.
         pin_memory (bool, optional): Pin memory for faster GPU transfer. Defaults to True.
@@ -60,6 +94,34 @@ def make_balanced_loader(
         dataset,
         batch_size=batch_size,
         sampler=sampler,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+    )
+
+
+def make_eval_loader(
+    dataset: CachedLatentDataset,
+    batch_size: int,
+    num_workers: int = 2,
+    pin_memory: bool = True,
+) -> DataLoader:
+    """Build a sequential, non-resampled DataLoader for validation or testing.
+
+    Every clip in `dataset` is evaluated exactly once in deterministic order.
+
+    Args:
+        dataset (CachedLatentDataset): Validation or test dataset of cached latents.
+        batch_size (int): Batch size.
+        num_workers (int, optional): DataLoader worker count. Defaults to 2.
+        pin_memory (bool, optional): Pin memory for faster GPU transfer. Defaults to True.
+
+    Returns:
+        DataLoader: Deterministic sequential PyTorch DataLoader.
+    """
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=False,
         num_workers=num_workers,
         pin_memory=pin_memory,
     )

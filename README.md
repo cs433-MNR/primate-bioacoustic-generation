@@ -32,13 +32,14 @@ uv venv --python 3.12
 uv sync
 ```
 
-Optional extras can be installed all at once or individually:
+Optional extras can be installed all at once or combined together (note: `uv sync` is exact, so pass `--all-extras` or list every `--extra` you want active):
 
 ```bash
-uv sync --all-extras       # install all optional extras (eval, notebooks, dac)
-uv sync --extra eval       # AVEX evaluation
-uv sync --extra notebooks  # Jupyter + matplotlib (for src/viewer/)
+uv sync --all-extras       # install all optional extras (eval, notebooks, dac, dev)
+uv sync --extra eval       # AVEX pretrained classifier evaluation
+uv sync --extra notebooks  # Jupyter kernel (ipykernel) for notebooks/
 uv sync --extra dac        # Descript Audio Codec (DAC)
+uv sync --extra dev        # pytest
 ```
 
 > **Note:** `pyproject.toml` forces `protobuf>=3.20.2` via `[tool.uv] override-dependencies` to resolve a version conflict between `descript-audiotools` (`protobuf<3.20`) and `avex` (`protobuf>=3.20.2`).
@@ -52,5 +53,21 @@ pip install --upgrade pip setuptools wheel
 pip install -r requirements.txt
 ```
 
+
+## Run 
+
+### 1. Extract & Denoise
+
+To extract and denoise from the DataTaiNationalPark VocalSequence dataset use:
+
+```bash
+python src/dataset/extract_denoise.py 
+```
+
+The default configuration returns a dataset called `clips_denoised_075` in `data/` according to the configuration in[`config/dataset/extract_denoised`](./configs/dataset/extract_denoise.yaml).
+
+Note that it creates already train, test and validation splits (as a column in the CSV) according to stratified greedy deficit assignment, such that all `(species, call_type)` are represented in each split of the dataset.
+
+Refer to [docs/dataset.md](./docs/dataset.md) for more information. 
 
 

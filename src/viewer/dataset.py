@@ -1,0 +1,363 @@
+"""Dataset inspection and split-summary utilities backed by `pandas`.
+
+Provides a flexible, DataFrame-first layer for inspecting any primate audio metadata CSV
+(e.g., `data/clips_denoised_075/index.csv`, `Annotations_VocalUnits.csv`,
+`ModelAnnotations/hits_index.csv`) or in-memory row sequences:
+
+- `load_dataset_df(...)`: loads a CSV / folder / DataFrame / list of dicts into a clean,
+  standardized `pandas.DataFrame` ready for filtering, groupby, or plotting (histograms,
+  bar charts, duration distributions, etc.).
+- `split_summary_table(...)`: aggregates clip counts across splits and verifies recording-level
+  group overlaps, returning a `(summary_df, stats)` tuple.
+- `format_split_summary(...)`: renders a human-readable CLI summary table from any source.
+- `summarize_dataset(...)`: notebook-friendly helper that prints the summary and returns
+  `(df, summary_df)` for downstream analysis and visualization.
+"""
+
+import re
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
+
+import pandas as pd
+
+DatasetSource = Union[str, Path, pd.DataFrame, Sequence[Mapping[str, Any]]]
+
+DEFAULT_SPLIT_ORDER: Tuple[str, ...] = ("train", "val", "test")
+_GROUP_CANDIDATE_COLS: Tuple[str, ...] = (
+    "raw_file",
+    "RawFile",
+    "source_file",
+    "SequenceFile",
+    "recording",
+)
+_PATH_CANDIDATE_COLS: Tuple[str, ...] = ("path", "path_denoised", "clip", "path_raw")
+_TRAILING_CLIP_IDX_RE = re.compile(r"_\d+$")
+
+_COLUMN_ALIASES: Dict[str, str] = {
+    "Species": "species",
+    "CallTypes": "call_type",
+    "CallType": "call_type",
+    "SequenceFile": "source_file",
+    "RawFile": "raw_file",
+    "Zones": "zone",
+    "Zone": "zone",
+    "Duration": "duration",
+    "begin_time_s": "begin",
+    "end_time_s": "end",
+}
+
+_NUMERIC_COLS: Tuple[str, ...] = (
+    "begin",
+    "end",
+    "duration",
+    "start_s",
+    "end_s",
+    "n_windows",
+    "max_prob",
+    "mean_prob",
+)
+
+
+def _detect_delimiter(csv_path: Path) -> str:
+    """Auto-detect `,` vs `;` CSV delimiter from the header line."""
+    with open(csv_path, encoding="utf-8", errors="replace") as f:
+        header = f.readline()
+    return ";" if header.count(";") > header.count(",") else ","
+
+
+def _infer_group_series(
+    df: pd.DataFrame,
+    group_key_col: Optional[str] = None,
+) -> Tuple[Optional[str], Optional[pd.Series]]:
+    """Resolve a per-row recording group Series for leakage/overlap checks."""
+    candidates = ([group_key_col] if group_key_col else []) + list(_GROUP_CANDIDATE_COLS)
+    for col in candidates:
+        if col and col in df.columns:
+            s = df[col].fillna("").astype(str).str.strip()
+            if (s != "").any():
+                return col, s
+
+    for col in _PATH_CANDIDATE_COLS:
+        if col in df.columns:
+            s = (
+                df[col]
+                .fillna("")
+                .astype(str)
+                .map(lambda p: _TRAILING_CLIP_IDX_RE.sub("", Path(p).stem) if p.strip() else "")
+            )
+            if (s != "").any():
+                return f"{col}:stem", s
+
+    return None, None
+
+
+def load_dataset_df(
+    source: DatasetSource,
+    *,
+    delimiter: Optional[str] = ";",
+    normalize_columns: bool = True,
+) -> pd.DataFrame:
+    """Load a dataset CSV, directory containing `index.csv`, DataFrame, or row list into pandas.
+
+    Args:
+        source: Path to a `.csv` file, path to a directory containing `index.csv`, an existing
+            `pd.DataFrame`, or a sequence of row dicts.
+        delimiter: Explicit CSV delimiter (`","` or `";"`). Auto-detected if `None`.
+        normalize_columns: If `True`, normalizes known raw-annotation column names
+            (`Species -> species`, `CallTypes -> call_type`, `SequenceFile -> source_file`,
+            `RawFile -> raw_file`, etc.), strips string whitespace, and coerces numeric
+            columns (`duration`, `begin`, `end`, etc.) to numeric dtypes. Defaults to `True`.
+
+    Returns:
+        pd.DataFrame: Standardized dataset DataFrame ready for analysis or plotting.
+    """
+
+    # Detect type of source of the dataset that is input
+    if isinstance(source, pd.DataFrame):
+        df = source.copy()
+    elif isinstance(source, (str, Path)):
+        path = Path(source)
+        if path.is_dir():
+            path = path / "index.csv"
+        if not path.exists():
+            raise FileNotFoundError(f"Dataset CSV not found: {path}")
+        sep = delimiter if delimiter is not None else _detect_delimiter(path)
+        df = pd.read_csv(path, sep=sep)
+    else:
+        df = pd.DataFrame.from_records(list(source)) # sequence of row dicts converted to pd
+
+    if df.empty or not normalize_columns:
+        return df
+
+    # Remap name to constant names as defined in _COLUMN_ALIASES
+    rename_map = {src: dst for src, dst in _COLUMN_ALIASES.items() if src in df.columns and dst not in df.columns}
+    if rename_map:
+        df = df.rename(columns=rename_map)
+
+    for col in df.select_dtypes(include=["object", "string"]).columns:
+        df[col] = df[col].fillna("").astype(str).str.strip() # Fill column that are left empty with ""
+
+    # Convert argument to numeric type to assure that the column are numeric and not treated as str
+    for col in _NUMERIC_COLS:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    return df
+
+
+def split_summary_table(
+    source: DatasetSource,
+    *,
+    splits: Optional[Sequence[str]] = None,
+    group_cols: Sequence[str] = ("species", "call_type"),
+    split_col: str = "split",
+    group_key_col: Optional[str] = None,
+    group_by_source: bool = True,
+    delimiter: Optional[str] = ";",
+) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    """Build a `pandas.DataFrame` summary table of clip counts across splits and check overlaps.
+
+    Works on any dataset CSV/DataFrame with arbitrary grouping columns (e.g., `("species",)`,
+    `("species", "call_type")`, `("zone", "species")`) and optional `split` column.
+
+    Args:
+        source: CSV path, clip directory, `pd.DataFrame`, or sequence of row mappings.
+        splits: Optional explicit split labels aligned with `source` (overrides `split_col`).
+        group_cols: One or more column names to aggregate rows by. Defaults to
+            `("species", "call_type")`.
+        split_col: Column name holding split labels. Defaults to `"split"`.
+        group_key_col: Optional recording-group column for checking cross-split overlaps
+            (auto-detected from `raw_file` / `source_file` / filename stem if `None`).
+        group_by_source: Whether to compute unique recording-group counts and overlaps.
+            Defaults to `True`.
+        delimiter: Optional CSV delimiter (auto-detected if `None`).
+
+    Returns:
+        tuple[pd.DataFrame, dict[str, Any]]:
+            - `summary_df`: DataFrame indexed by `group_cols` with columns `["Total", ...splits]`.
+            - `stats`: Dictionary with `total_clips`, `split_names`, `split_counts`,
+              `split_pcts`, `group_col`, `unique_groups`, and `group_overlaps`.
+    """
+    df = load_dataset_df(source, delimiter=delimiter)
+
+    if splits is not None: # Override the split column if a list of of splits is given!
+        df = df.copy()
+        df[split_col] = [str(s).strip().lower() for s in splits]
+
+    active_group_cols = [c for c in group_cols if c in df.columns] # column to use for aggregation! 
+    if not active_group_cols:
+        raise KeyError(
+            f"None of group_cols={tuple(group_cols)} found in dataset columns: {list(df.columns)}"
+        )
+
+    has_splits = split_col in df.columns and (df[split_col].fillna("").astype(str).str.strip() != "").any()
+    if has_splits:
+        df = df.copy()
+        df[split_col] = df[split_col].fillna("").astype(str).str.strip().str.lower()
+        df = df[df[split_col] != ""]
+
+        present = list(df[split_col].unique())
+        ordered_splits = [s for s in DEFAULT_SPLIT_ORDER if s in present] + sorted(
+            s for s in present if s not in DEFAULT_SPLIT_ORDER
+        )
+        # Ensure standard train/val/test columns appear if any standard split is used
+        if any(s in DEFAULT_SPLIT_ORDER for s in ordered_splits):
+            for std in DEFAULT_SPLIT_ORDER:
+                if std not in ordered_splits:
+                    ordered_splits.append(std)
+            ordered_splits = [s for s in DEFAULT_SPLIT_ORDER if s in ordered_splits] + [
+                s for s in ordered_splits if s not in DEFAULT_SPLIT_ORDER
+            ]
+
+        ct = pd.crosstab(
+            [df[c] for c in active_group_cols],
+            df[split_col],
+        ).reindex(columns=ordered_splits, fill_value=0)
+        summary_df = ct.copy()
+        summary_df.insert(0, "Total", summary_df.sum(axis=1))
+        summary_df = summary_df.sort_index()
+    else:
+        ordered_splits = []
+        counts = df.groupby(active_group_cols, dropna=False).size().rename("Total")
+        summary_df = counts.to_frame().sort_index()
+
+    total_clips = int(len(df))
+    split_counts = {
+        s: int(summary_df[s].sum()) if s in summary_df.columns else 0 for s in ordered_splits
+    }
+    split_pcts = {
+        s: (100.0 * c / total_clips) if total_clips > 0 else 0.0
+        for s, c in split_counts.items()
+    }
+
+    resolved_gcol: Optional[str] = None
+    unique_groups: Dict[str, int] = {}
+    group_overlaps = 0
+
+    if group_by_source and not df.empty:
+        resolved_gcol, gseries = _infer_group_series(df, group_key_col=group_key_col)
+        if gseries is not None:
+            if has_splits:
+                groups_by_split: Dict[str, set[str]] = {}
+                for s in ordered_splits:
+                    vals = gseries[df[split_col] == s]
+                    groups_by_split[s] = {v for v in vals if v}
+                    unique_groups[s] = len(groups_by_split[s])
+                for i, s1 in enumerate(ordered_splits):
+                    for s2 in ordered_splits[i + 1 :]:
+                        group_overlaps += len(groups_by_split[s1] & groups_by_split[s2])
+            else:
+                unique_groups["all"] = int(gseries[gseries != ""].nunique())
+
+    stats: Dict[str, Any] = {
+        "total_clips": total_clips,
+        "group_cols": active_group_cols,
+        "split_names": ordered_splits,
+        "split_counts": split_counts,
+        "split_pcts": split_pcts,
+        "group_col": resolved_gcol,
+        "unique_groups": unique_groups,
+        "group_overlaps": group_overlaps,
+    }
+    return summary_df, stats
+
+
+def format_split_summary(
+    source: DatasetSource,
+    *,
+    splits: Optional[Sequence[str]] = None,
+    group_cols: Sequence[str] = ("species", "call_type"),
+    split_col: str = "split",
+    group_key_col: Optional[str] = None,
+    group_by_source: bool = True,
+    delimiter: Optional[str] = ";",
+) -> str:
+    """Format a human-readable summary table of clip and recording-group counts."""
+    summary_df, stats = split_summary_table(
+        source,
+        splits=splits,
+        group_cols=group_cols,
+        split_col=split_col,
+        group_key_col=group_key_col,
+        group_by_source=group_by_source,
+        delimiter=delimiter,
+    )
+
+    total_clips = stats["total_clips"]
+    split_names = stats["split_names"]
+    split_counts = stats["split_counts"]
+    split_pcts = stats["split_pcts"]
+
+    header_label = " / ".join(c.replace("_", " ").title() for c in stats["group_cols"])
+    col_headers = "".join(f" {s.title():>7}" for s in split_names)
+    lines = [
+        f"Dataset summary ({total_clips} valid clips):",
+        f"  {header_label:<26} {'Total':>6}{col_headers}",
+    ]
+
+    for idx_key, row in summary_df.iterrows():
+        label = (
+            " / ".join(str(x) for x in idx_key)
+            if isinstance(idx_key, tuple)
+            else str(idx_key)
+        )
+        split_vals = "".join(f" {int(row[s]):>7d}" for s in split_names)
+        lines.append(f"  {label:<26} {int(row['Total']):>6d}{split_vals}")
+
+    if split_names:
+        totals_str = " | ".join(
+            f"{s}={split_counts[s]} ({split_pcts[s]:.1f}%)" for s in split_names
+        )
+        lines.append(f"  {'TOTAL':<26} {total_clips:>6d}  [{totals_str}]")
+    else:
+        lines.append(f"  {'TOTAL':<26} {total_clips:>6d}")
+
+    if group_by_source and stats["unique_groups"]:
+        gcol = stats["group_col"] or "group"
+        grp_str = ", ".join(f"{k}={v}" for k, v in stats["unique_groups"].items())
+        overlap_note = (
+            f" | overlaps={stats['group_overlaps']}" if split_names else ""
+        )
+        lines.append(f"  Unique groups ({gcol}): {grp_str}{overlap_note}")
+
+    return "\n".join(lines)
+
+
+def summarize_dataset(
+    source: DatasetSource,
+    *,
+    splits: Optional[Sequence[str]] = None,
+    group_cols: Sequence[str] = ("species", "call_type"),
+    split_col: str = "split",
+    group_key_col: Optional[str] = None,
+    group_by_source: bool = True,
+    delimiter: Optional[str] = ";",
+    print_summary: bool = True,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Load a dataset into pandas, optionally print its summary, and return `(df, summary_df)`.
+
+    Ideal for notebooks: gives you both the per-clip `df` (for histograms, duration plots,
+    filtering, etc.) and the aggregated `summary_df` (for stacked bar plots or tables).
+    """
+    df = load_dataset_df(source, delimiter=delimiter)
+    if splits is not None:
+        df[split_col] = [str(s).strip().lower() for s in splits]
+
+    summary_df, _ = split_summary_table(
+        df,
+        group_cols=group_cols,
+        split_col=split_col,
+        group_key_col=group_key_col,
+        group_by_source=group_by_source,
+    )
+    if print_summary:
+        print(
+            format_split_summary(
+                df,
+                group_cols=group_cols,
+                split_col=split_col,
+                group_key_col=group_key_col,
+                group_by_source=group_by_source,
+            )
+        )
+    return df, summary_df

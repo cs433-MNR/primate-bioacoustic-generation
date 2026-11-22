@@ -211,7 +211,9 @@ class SmallAudioDiT(nn.Module):
         return self.out_proj(h)
 
 
-def flow_matching_loss(model, x1, species, call_type, pad_mask, cfg_drop=0.15):
+def flow_matching_loss(
+    model, x1, species, call_type, pad_mask, cfg_drop=0.15, generator=None
+):
     """Compute Optimal-Transport Conditional Flow Matching (OT-CFM) masked MSE loss.
 
     Uses independent CFG dropout for `species` and `call_type` and logit-normal
@@ -225,23 +227,33 @@ def flow_matching_loss(model, x1, species, call_type, pad_mask, cfg_drop=0.15):
         pad_mask (torch.Tensor): Boolean mask of valid frames, shape `(B, T_lat)`.
         cfg_drop (float, optional): Independent dropout probability for species and
             call-type labels. Defaults to 0.15.
+        generator (torch.Generator | None, optional): Optional RNG generator for
+            deterministic validation loss evaluation. Defaults to None.
 
     Returns:
         torch.Tensor: Scalar masked MSE loss.
+
+    References:
+        Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel, and M. Le, “Flow Matching for Generative Modeling,” Feb. 08, 2023, arXiv: arXiv:2210.02747. doi: 10.48550/arXiv.2210.02747.
     """
     B = x1.shape[0]
     device = x1.device
 
-    drop_sp = torch.rand(B, device=device) < cfg_drop
-    drop_ct = torch.rand(B, device=device) < cfg_drop
-    sp = torch.where(drop_sp, model.n_species, species)
-    ct = torch.where(drop_ct, model.n_calls, call_type)
+    # Probability that cfg_drop of dropping a species or call type conditioning  probability during, assuring 
+    if cfg_drop > 0.0:
+        drop_sp = torch.rand(B, device=device, generator=generator) < cfg_drop
+        drop_ct = torch.rand(B, device=device, generator=generator) < cfg_drop
+        sp = torch.where(drop_sp, model.n_species, species)
+        ct = torch.where(drop_ct, model.n_calls, call_type)
+    else:
+        sp = species
+        ct = call_type
 
-    t = torch.sigmoid(torch.randn(B, device=device))
-    x0 = torch.randn_like(x1)
-    t_view = t[:, None, None]
-    x_t = (1.0 - t_view) * x0 + t_view * x1
-    v_target = x1 - x0
+    t = torch.sigmoid(torch.randn(B, device=device, generator=generator)) # (B, ) idea: in place of using just uniform [0, 1] use random distribution, such that the clustering is more around 0.5, where the path is harder to learn sigmoid squish to 0-1
+    x0 = torch.randn(x1.shape, device=device, dtype=x1.dtype, generator=generator) # normal distributed according to N(0, 1) of shape (B, T_lat, d_lat)
+    t_view = t[:, None, None] # (B, 1, 1)
+    x_t = (1.0 - t_view) * x0 + t_view * x1 # straight path at each t position from x0 to x_1, with mu_min = 0 
+    v_target = x1 - x0 
     v_pred = model(x_t, t, sp, ct, pad_mask=pad_mask)
 
     sq_err = (v_pred - v_target).pow(2)

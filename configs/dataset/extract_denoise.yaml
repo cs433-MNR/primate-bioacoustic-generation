@@ -1,0 +1,43 @@
+# Configuration for extracting & denoising individual primate calls from VocalSequences
+#
+# Usage:
+#   python src/dataset/extract_denoise.py
+#   python src/dataset/extract_denoise.py prop_decrease=0.85 out_denoised=data/clips_denoised_085
+#   python src/dataset/extract_denoise.py save_raw=true create_splits=true
+
+annotations_csv: data/DataTaiNationalPark/Annotations_VocalUnits.csv
+wav_root: data/DataTaiNationalPark/VocalSequences
+delimiter: ";"
+
+out_denoised: data/clips_denoised_075
+out_raw: data/clips_raw
+save_raw: false
+
+# Clip extraction & audio formatting
+call_pad: 0.2
+context_sec: 2.0
+max_dur: 3.0
+target_sr: 22050
+peak_norm: 0.9
+
+# Spectral gating (noisereduce) parameters
+prop_decrease: 0.75
+stationary: false
+n_fft: 1024
+freq_mask_smooth_hz: 500
+time_mask_smooth_ms: 50
+
+# Automatic train/val/test split written into out_denoised/index.csv
+# Grouping by `raw_file` keeps all sequences from the same 30-min AudioMoth recording
+# in the same split to avoid background-noise leakage.
+create_splits: true
+train_ratio: 0.70
+val_ratio: 0.15
+test_ratio: 0.15
+group_col: raw_file
+seed: 42
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null

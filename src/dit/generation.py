@@ -24,14 +24,13 @@ from typing import Optional
 
 import hydra
 import torch
-import torchaudio
 from omegaconf import DictConfig
 
 from codec import AudioCodec, decode_latent, encode_audio, load_codec
 from common.constants import CALL_TYPES, CLASSES
 from dit.dit import SmallAudioDiT, sample_ode
-from utils.audio import load_audio
-from utils.utils import load_dict_config, resolve_device
+from utils.audio import load_audio, save_audio
+from utils.utils import load_config_section, pick_config, resolve_device
 
 _CLI_FLAGS = {
     "--ckpt",
@@ -104,33 +103,24 @@ def synth(
         tuple[torch.Tensor, int, list[Path]]: `(wavs, sample_rate, saved_paths)` where
             `wavs` has shape `(n_samples, 1, T_wav)` on CPU.
     """
-    gen_cfg = {}
-    cfg_device = None
-    if cfg is not None:
-        loaded = load_dict_config(cfg)
-        gen_cfg = loaded.generation if "generation" in loaded else loaded
-        cfg_device = loaded.get("device", gen_cfg.get("device", None))
-
-    def _pick(val, key, default):
-        if val is not None:
-            return val
-        if key in gen_cfg and gen_cfg[key] is not None:
-            return gen_cfg[key]
-        return default
+    gen_cfg, loaded = load_config_section(cfg, section="generation")
+    cfg_device = (
+        loaded.get("device", gen_cfg.get("device", None)) if loaded is not None else None
+    )
 
     resolved_device = resolve_device(device or cfg_device or "auto")
-    resolved_ckpt = _pick(ckpt, "ckpt", "out/dit/dit_encodec.pt")
+    resolved_ckpt = pick_config(ckpt, gen_cfg, "ckpt", "out/dit/dit_encodec.pt")
     resolved_out_dir = out_dir if cfg is None else (out_dir if out_dir != "out/dit/audio_out" else gen_cfg.get("out_dir", out_dir))
-    resolved_species = str(_pick(species, "species", "Diana"))
-    resolved_call_type = str(_pick(call_type, "call_type", "Alarm"))
-    resolved_n_samples = int(_pick(n_samples, "n_samples", 4))
-    resolved_duration = float(_pick(duration, "duration", 3.0))
-    resolved_steps = int(_pick(steps, "steps", 20))
-    resolved_cfg_species = float(_pick(cfg_species, "cfg_species", 3.0))
-    resolved_cfg_call = float(_pick(cfg_call, "cfg_call", 3.0))
-    resolved_source_wav = _pick(source_wav, "source_wav", None)
-    resolved_strength = float(_pick(strength, "strength", 0.6))
-    resolved_seed = _pick(seed, "seed", None)
+    resolved_species = str(pick_config(species, gen_cfg, "species", "Diana"))
+    resolved_call_type = str(pick_config(call_type, gen_cfg, "call_type", "Alarm"))
+    resolved_n_samples = int(pick_config(n_samples, gen_cfg, "n_samples", 4))
+    resolved_duration = float(pick_config(duration, gen_cfg, "duration", 3.0))
+    resolved_steps = int(pick_config(steps, gen_cfg, "steps", 20))
+    resolved_cfg_species = float(pick_config(cfg_species, gen_cfg, "cfg_species", 3.0))
+    resolved_cfg_call = float(pick_config(cfg_call, gen_cfg, "cfg_call", 3.0))
+    resolved_source_wav = pick_config(source_wav, gen_cfg, "source_wav", None)
+    resolved_strength = float(pick_config(strength, gen_cfg, "strength", 0.6))
+    resolved_seed = pick_config(seed, gen_cfg, "seed", None)
     if resolved_seed is not None:
         resolved_seed = int(resolved_seed)
 
@@ -206,7 +196,7 @@ def synth(
             tag = f"edit_{Path(resolved_source_wav).stem}_to_{tag}_s{resolved_strength:.2f}"
         for i in range(resolved_n_samples):
             out_path = out_path_dir / f"{tag}_{i:02d}.wav"
-            torchaudio.save(str(out_path), wavs[i], codec.sample_rate)
+            save_audio(out_path, wavs[i], codec.sample_rate)
             saved_paths.append(out_path)
         print(
             f"Generated {resolved_n_samples} clips in {out_path_dir} "

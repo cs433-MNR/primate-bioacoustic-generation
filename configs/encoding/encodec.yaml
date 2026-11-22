@@ -10,10 +10,14 @@ codec: encodec
 codec_kwargs:
   bandwidth: 6.0
 
-clips_dir: clips_denoised_075
-cache: out/latents_encodec.pt
+clips_dir: data/clips_denoised_075
+delimiter: ";"
+cache: data/latents/latents_encodec.pt
 max_sec: 3.0
 max_items: null
+val_ratio: 0.15
+test_ratio: 0.15
+group_by_source: true
 seed: 42
 
 hydra:

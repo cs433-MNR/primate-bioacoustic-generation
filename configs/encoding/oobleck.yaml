@@ -11,10 +11,14 @@ codec_kwargs:
   model_id: stabilityai/stable-audio-open-1.0
   subfolder: vae
 
-clips_dir: clips_denoised_075
-cache: out/latents_oobleck.pt
+clips_dir: data/clips_denoised_075
+delimiter: ";"
+cache: data/latents/latents_oobleck.pt
 max_sec: 3.0
 max_items: null
+val_ratio: 0.15
+test_ratio: 0.15
+group_by_source: true
 seed: 42
 
 hydra:

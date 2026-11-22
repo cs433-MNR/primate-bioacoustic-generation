@@ -10,10 +10,14 @@ device: auto
 codec: encodec
 codec_kwargs: {}
 
-clips_dir: clips_denoised_075
-cache: out/latents_${codec}_subset${max_items}.pt
+clips_dir: data/clips_denoised_075
+delimiter: ";"
+cache: data/latents/latents_${codec}_subset${max_items}.pt
 max_sec: 3.0
 max_items: 20
+val_ratio: 0.15
+test_ratio: 0.15
+group_by_source: true
 seed: 42
 
 hydra:

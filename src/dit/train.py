@@ -21,10 +21,38 @@ from omegaconf import DictConfig
 
 from codec import decode_latent, load_codec
 from common.constants import CALL_TYPES, CLASSES
-from dataset import CachedLatentDataset, make_balanced_loader
+from dataset import CachedLatentDataset, make_balanced_loader, make_eval_loader
 from dit.dit import SmallAudioDiT, flow_matching_loss, sample_ode
 from monitoring import WandbMonitor
 from utils.utils import load_dict_config, resolve_device
+
+
+@torch.no_grad()
+def evaluate_loss(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    device: torch.device,
+    eval_seed: int = 42,
+) -> float:
+    """Compute deterministic validation OT-Flow Matching loss without CFG dropout."""
+    model.eval()
+    gen = torch.Generator(device=device)
+    gen.manual_seed(eval_seed)
+
+    total_loss = 0.0
+    total_samples = 0
+    for x1, sp, ct, mask in loader:
+        x1 = x1.to(device, non_blocking=True)
+        sp = sp.to(device, non_blocking=True)
+        ct = ct.to(device, non_blocking=True)
+        mask = mask.to(device, non_blocking=True)
+        loss = flow_matching_loss(
+            model, x1, sp, ct, mask, cfg_drop=0.0, generator=gen
+        )
+        bs = x1.shape[0]
+        total_loss += loss.item() * bs
+        total_samples += bs
+    return total_loss / max(1, total_samples)
 
 
 @torch.no_grad()
@@ -62,8 +90,25 @@ def train(cfg: DictConfig | str | Path) -> Path:
     train_cfg = cfg.train
     wandb_cfg = cfg.get("wandb", {})
 
-    dataset = CachedLatentDataset(Path(train_cfg.cache))
-    loader = make_balanced_loader(dataset, int(train_cfg.batch_size))
+    cache_path = Path(train_cfg.cache)
+    batch_size = int(train_cfg.batch_size)
+    try:
+        dataset = CachedLatentDataset(cache_path, split="train")
+        val_dataset = CachedLatentDataset(cache_path, split="val")
+    except KeyError:
+        print(
+            f"Warning: {cache_path} has no 'splits' tensor; training on all cached clips "
+            "without a validation split. Re-run `src/dataset/encode.py` to enable splits."
+        )
+        dataset = CachedLatentDataset(cache_path, split=None)
+        val_dataset = None
+
+    loader = make_balanced_loader(dataset, batch_size)
+    val_loader = (
+        make_eval_loader(val_dataset, batch_size)
+        if val_dataset is not None and len(val_dataset) > 0
+        else None
+    )
     d_lat = dataset.latents.shape[-1]
 
     d_model = int(model_cfg.d_model)
@@ -83,16 +128,18 @@ def train(cfg: DictConfig | str | Path) -> Path:
     # Exponential Moving Average smoothed copy of the model. 
     # Performs better since it smooth out imperfection compared to raw last-step weights, 
     # as they are subject to osciallation. 
-    # see: 
+    
     ema_model = copy.deepcopy(model).eval()
 
     for p in ema_model.parameters():
         p.requires_grad_(False)
 
     n_params = sum(p.numel() for p in model.parameters())
+    n_val = len(val_dataset) if val_dataset is not None else 0
     print(
         f"SmallAudioDiT initialized: {n_params:,} params ({n_params / 1e6:.2f}M) | "
-        f"codec={dataset.codec_name} (d_lat={d_lat}, sr={dataset.codec_sr} Hz)"
+        f"codec={dataset.codec_name} (d_lat={d_lat}, sr={dataset.codec_sr} Hz) | "
+        f"clips: train={len(dataset)}, val={n_val}"
     )
 
     epochs = int(train_cfg.epochs)
@@ -104,6 +151,8 @@ def train(cfg: DictConfig | str | Path) -> Path:
     cfg_drop = float(train_cfg.cfg_drop)
     ema_decay = float(train_cfg.ema_decay)
     save_every = int(train_cfg.save_every)
+    val_every = int(train_cfg.get("val_every", 1))
+    val_seed = int(train_cfg.get("val_seed", 42))
 
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=lr, weight_decay=weight_decay, betas=betas
@@ -124,8 +173,10 @@ def train(cfg: DictConfig | str | Path) -> Path:
         "max_frames": dataset.max_frames,
         "n_params": n_params,
         "n_clips": len(dataset),
+        "n_train_clips": len(dataset),
+        "n_val_clips": n_val,
         "epochs": epochs,
-        "batch_size": int(train_cfg.batch_size),
+        "batch_size": batch_size,
         "lr": lr,
         "cfg_drop": cfg_drop,
         "ema_decay": ema_decay,
@@ -164,45 +215,59 @@ def train(cfg: DictConfig | str | Path) -> Path:
             n_batches = max(1, len(loader))
             avg_loss = running_loss / n_batches
             avg_gnorm = running_gnorm / n_batches
+
+            val_loss = None
+            if val_loader is not None and (
+                epoch == 1 or epoch == epochs or epoch % max(1, val_every) == 0
+            ):
+                val_loss = evaluate_loss(ema_model, val_loader, dev, eval_seed=val_seed)
+
             epoch_sec = time.time() - t0
             cur_lr = scheduler.get_last_lr()[0]
 
-            if epoch == 1 or epoch % 10 == 0 or avg_loss < best_loss:
+            # Track best checkpoint by validation loss when available, else train loss
+            tracked_loss = val_loss if val_loss is not None else avg_loss
+            improved = tracked_loss < best_loss
+
+            if epoch == 1 or epoch % 10 == 0 or improved:
+                val_str = f" | val_loss={val_loss:.5f}" if val_loss is not None else ""
                 print(
-                    f"Epoch {epoch:04d}/{epochs} | loss={avg_loss:.5f} | "
+                    f"Epoch {epoch:04d}/{epochs} | loss={avg_loss:.5f}{val_str} | "
                     f"gnorm={avg_gnorm:.3f} | lr={cur_lr:.2e} | {epoch_sec:.1f}s"
                 )
 
-            if avg_loss < best_loss or epoch % save_every == 0:
-                if avg_loss < best_loss:
-                    best_loss = avg_loss
-                torch.save(
-                    {
-                        "codec": dataset.codec_name,
-                        "codec_sr": dataset.codec_sr,
-                        "codec_stride": dataset.codec_stride,
-                        "max_frames": dataset.max_frames,
-                        "cfg": arch_cfg,
-                        "model": model.state_dict(),
-                        "ema": ema_model.state_dict(),
-                        "mean": dataset.mean,
-                        "std": dataset.std,
-                        "epoch": epoch,
-                        "loss": avg_loss,
-                    },
-                    ckpt_path,
-                )
+            if improved or epoch % save_every == 0:
+                if improved:
+                    best_loss = tracked_loss
+                ckpt_payload = {
+                    "codec": dataset.codec_name,
+                    "codec_sr": dataset.codec_sr,
+                    "codec_stride": dataset.codec_stride,
+                    "max_frames": dataset.max_frames,
+                    "cfg": arch_cfg,
+                    "model": model.state_dict(),
+                    "ema": ema_model.state_dict(),
+                    "mean": dataset.mean,
+                    "std": dataset.std,
+                    "epoch": epoch,
+                    "loss": avg_loss,
+                }
+                if val_loss is not None:
+                    ckpt_payload["val_loss"] = val_loss
+                torch.save(ckpt_payload, ckpt_path)
 
-            monitor.log_metrics(
-                {
-                    "train/loss": avg_loss,
-                    "train/best_loss": best_loss,
-                    "train/grad_norm": avg_gnorm,
-                    "train/lr": cur_lr,
-                    "train/epoch_sec": epoch_sec,
-                },
-                step=epoch,
-            )
+            metrics = {
+                "train/loss": avg_loss,
+                "train/grad_norm": avg_gnorm,
+                "train/lr": cur_lr,
+                "train/epoch_sec": epoch_sec,
+            }
+            if val_loss is not None:
+                metrics["val/loss"] = val_loss
+                metrics["val/best_loss"] = best_loss
+            else:
+                metrics["train/best_loss"] = best_loss
+            monitor.log_metrics(metrics, step=epoch)
 
             if preview_codec is not None and monitor.should_sample(epoch):
                 monitor.log_audio_previews(

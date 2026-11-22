@@ -12,9 +12,13 @@ device: auto
 
 data:
   codec: encodec
-  clips_dir: clips_denoised_075
-  cache: out/latents_${data.codec}.pt
+  clips_dir: data/clips_denoised_075
+  delimiter: ";"
+  cache: data/latents/latents_${data.codec}.pt
   max_sec: 3.0
+  val_ratio: 0.15
+  test_ratio: 0.15
+  group_by_source: true
 
 model:
   d_model: 256
@@ -34,6 +38,8 @@ train:
   cfg_drop: 0.15
   ema_decay: 0.999
   save_every: 50
+  val_every: 1
+  val_seed: 42
 
 wandb:
   enabled: false

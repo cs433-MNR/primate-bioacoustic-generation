@@ -1,4 +1,4 @@
-"""Audio visualization utilities (spectrograms, intensity, waveforms, comparisons)."""
+"""Audio and dataset visualization/inspection utilities."""
 
 from .audio_plots import (
     compare_audio,
@@ -8,6 +8,13 @@ from .audio_plots import (
     plot_spectrogram,
     plot_waveform,
 )
+from .dataset import (
+    DatasetSource,
+    format_split_summary,
+    load_dataset_df,
+    split_summary_table,
+    summarize_dataset,
+)
 
 __all__ = [
     "plot_waveform",
@@ -16,4 +23,9 @@ __all__ = [
     "plot_intensity",
     "plot_audio_summary",
     "compare_audio",
+    "DatasetSource",
+    "load_dataset_df",
+    "split_summary_table",
+    "format_split_summary",
+    "summarize_dataset",
 ]

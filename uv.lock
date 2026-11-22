@@ -20,24 +20,6 @@ wheels = [
 ]
 
 [[package]]
-name = "accelerate"
-version = "1.16.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "huggingface-hub" },
-    { name = "numpy" },
-    { name = "packaging" },
-    { name = "psutil" },
-    { name = "pyyaml" },
-    { name = "safetensors" },
-    { name = "torch" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/62/dd/14c28a3918ae4d3e40d87e2edcb8737731e52c57f28f0980bb780f50dad6/accelerate-1.16.0.tar.gz", hash = "sha256:43c446b9affb145220946a63fe32e14e968fcfca645d25b5f1f3fdbc375657ae", size = 424969, upload-time = "2026-11-16T21:00:38.494Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/29/8e/d77aa769cf76472ede10e73e5c27ed22587ff12091fdd7408bc390f41af7/accelerate-1.16.0-py3-none-any.whl", hash = "sha256:180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e", size = 389390, upload-time = "2026-11-16T21:00:36.979Z" },
-]
-
-[[package]]
 name = "aiobotocore"
 version = "3.10.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1514,6 +1496,22 @@ wheels = [
 ]
 
 [[package]]
+name = "noisereduce"
+version = "3.0.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "joblib" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "scipy" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/11/08/539e3cff148b7f9bde5b4b060451a7445d708fa3fe5d8a2bc0c552976e52/noisereduce-3.0.3.tar.gz", hash = "sha256:ff64a28fb92e3c81f153cf29550e5c2db56b2523afa8f56f5e03c177cc5e918f", size = 20968, upload-time = "2024-10-06T13:43:45.431Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ce/c5/fc00b3e8f86437039fb300ba41d5d683fdf0878d8782e827c2bad074eb59/noisereduce-3.0.3-py3-none-any.whl", hash = "sha256:95cb64cfe29b5fa0311ac764755d2f503ae71571040693577796412be1a54b9d", size = 22142, upload-time = "2024-10-06T13:43:43.886Z" },
+]
+
+[[package]]
 name = "numba"
 version = "0.68.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1869,27 +1867,6 @@ wheels = [
 ]
 
 [[package]]
-name = "peft"
-version = "0.22.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "accelerate" },
-    { name = "huggingface-hub" },
-    { name = "numpy" },
-    { name = "packaging" },
-    { name = "psutil" },
-    { name = "pyyaml" },
-    { name = "safetensors" },
-    { name = "torch" },
-    { name = "tqdm" },
-    { name = "transformers" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/14/47/277ac750804eb771f8b7d3126870c01bb1270121b63e5b0a12e6e19b8fe4/peft-0.22.0.tar.gz", hash = "sha256:e7fca396b98e6c1b0b02538e45efd84875c4d0d074c29c837e372cd7c845647a", size = 1108661, upload-time = "2026-11-19T14:55:41.595Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/60/f2/107e752b64f5636ff92aed4010bad2448d9dd15d9fcf6c1c01b1075dfd76/peft-0.22.0-py3-none-any.whl", hash = "sha256:397f09710e3e1b6ad730211468839aa271732b51a50e99d4f44f2a6e8d9a9f0b", size = 886740, upload-time = "2026-11-19T14:55:39.08Z" },
-]
-
-[[package]]
 name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1963,29 +1940,23 @@ dependencies = [
     { name = "diffusers" },
     { name = "encodec" },
     { name = "hydra-core" },
+    { name = "matplotlib" },
+    { name = "noisereduce" },
     { name = "numpy" },
     { name = "omegaconf" },
+    { name = "pandas" },
+    { name = "scikit-learn" },
+    { name = "scipy" },
     { name = "soundfile" },
     { name = "taiprimates" },
     { name = "torch" },
     { name = "torchaudio" },
     { name = "torchcodec" },
+    { name = "tqdm" },
     { name = "wandb" },
 ]
 
 [package.optional-dependencies]
-all = [
-    { name = "accelerate" },
-    { name = "avex" },
-    { name = "ipykernel" },
-    { name = "matplotlib" },
-    { name = "pandas" },
-    { name = "peft" },
-    { name = "pytest" },
-    { name = "safetensors" },
-    { name = "scikit-learn" },
-    { name = "transformers" },
-]
 dac = [
     { name = "descript-audio-codec" },
 ]
@@ -1994,48 +1965,36 @@ dev = [
 ]
 eval = [
     { name = "avex" },
-    { name = "pandas" },
-    { name = "scikit-learn" },
 ]
 notebooks = [
     { name = "ipykernel" },
-    { name = "matplotlib" },
-    { name = "pandas" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "accelerate", marker = "extra == 'all'" },
-    { name = "avex", marker = "extra == 'all'" },
     { name = "avex", marker = "extra == 'eval'" },
     { name = "descript-audio-codec", marker = "extra == 'dac'", git = "https://github.com/descriptinc/descript-audio-codec.git" },
     { name = "diffusers" },
     { name = "encodec", git = "https://github.com/facebookresearch/encodec.git" },
     { name = "hydra-core", specifier = ">=1.3" },
-    { name = "ipykernel", marker = "extra == 'all'" },
     { name = "ipykernel", marker = "extra == 'notebooks'" },
-    { name = "matplotlib", marker = "extra == 'all'" },
-    { name = "matplotlib", marker = "extra == 'notebooks'" },
+    { name = "matplotlib" },
+    { name = "noisereduce" },
     { name = "numpy" },
     { name = "omegaconf", specifier = ">=2.3.1" },
-    { name = "pandas", marker = "extra == 'all'" },
-    { name = "pandas", marker = "extra == 'eval'" },
-    { name = "pandas", marker = "extra == 'notebooks'" },
-    { name = "peft", marker = "extra == 'all'" },
-    { name = "pytest", marker = "extra == 'all'" },
+    { name = "pandas" },
     { name = "pytest", marker = "extra == 'dev'" },
-    { name = "safetensors", marker = "extra == 'all'" },
-    { name = "scikit-learn", marker = "extra == 'all'" },
-    { name = "scikit-learn", marker = "extra == 'eval'" },
+    { name = "scikit-learn" },
+    { name = "scipy" },
     { name = "soundfile", specifier = ">=0.12" },
     { name = "taiprimates", editable = "external/bio-acoustics-main" },
     { name = "torch", specifier = ">=2.0" },
     { name = "torchaudio", specifier = ">=2.0" },
     { name = "torchcodec" },
-    { name = "transformers", marker = "extra == 'all'" },
+    { name = "tqdm" },
     { name = "wandb" },
 ]
-provides-extras = ["dac", "eval", "notebooks", "dev", "all"]
+provides-extras = ["dac", "eval", "notebooks", "dev"]
 
 [[package]]
 name = "prompt-toolkit"
