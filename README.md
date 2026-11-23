@@ -56,13 +56,16 @@ pip install -r requirements.txt
 
 ## Run 
 
-### 1. Extract & Denoise
+### 1. Extract & Prepare Dataset
+
+Denoising code, pipelines, and setup are adapted from the **taiprimates bio-acoustics codebase**, with all original training work and setup developed by its authors.
 
 
-#### Denoising
+#### a. Denoising
 To extract and denoise from the DataTaiNationalPark VocalSequence dataset use:
 
 ```bash
+primate-extract # or
 python src/dataset/extract_denoise.py 
 ```
 
@@ -70,15 +73,16 @@ The default configuration returns a dataset called `clips_denoised_075` in `data
 
 Note that it creates already train, test and validation splits (as a column in the CSV) according to stratified greedy deficit assignment, such that all `(species, call_type)` are represented in each split of the dataset.
 
-Refer to [docs/dataset.md](./docs/dataset.md) for more information. 
+Refer to [docs/dataset.md](./docs/dataset.md) for more information.
 
-#### MixIt Audio separation
+#### b. MixIt Audio separation
 
 Denoisign alone some general noise, but it is insufficient to remove stationary frequency bands from other animal sounds or the wind. 
 
 Run the `mixit_m8_tai` sound separator from `TaiPrimates` on the entire dataset using
 
 ```bash
+primate-mixit # or
 python src/dataset/extract_mixit.py 
 ```
 

@@ -28,7 +28,7 @@ import numpy as np
 from omegaconf import DictConfig
 
 from dataset.extract_denoise import estimate_noise_and_denoise
-from dataset.utils import finalize_extracted_dataset, scan_annotations
+from dataset.prep_utils import finalize_extracted_dataset, scan_annotations
 from utils.audio import apply_cosine_edge_fade, get_audio_info, load_audio, peak_normalize, prepare_waveform, save_audio
 from utils.types import ConfigSource, PathLike
 from utils.utils import load_config_section, pick_config, resolve_device
@@ -449,7 +449,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-@hydra.main(version_base=None, config_path="../../configs/dataset", config_name="extract_mixit")
+_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs" / "dataset")
+
+
+@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="extract_mixit")
 def _hydra_main(cfg: DictConfig) -> None:
     extract_and_separate_dataset(cfg=cfg)
 

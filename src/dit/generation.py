@@ -389,7 +389,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-@hydra.main(version_base=None, config_path="../../configs", config_name="dit")
+_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs")
+
+
+@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="dit")
 def _hydra_main(cfg: DictConfig) -> None:
     synth(cfg=cfg)
 

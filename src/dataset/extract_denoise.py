@@ -20,7 +20,6 @@ Supports three usage modes:
        index_path = extract_and_denoise_dataset(prop_decrease=0.75, out_denoised="data/clips_denoised_075")
 """
 
-from dataset.utils import finalize_extracted_dataset, scan_annotations
 import argparse
 import sys
 from pathlib import Path
@@ -30,8 +29,7 @@ import hydra
 import numpy as np
 from omegaconf import DictConfig
 
-
-from dataset.utils import finalize_extracted_dataset, scan_annotations
+from dataset.prep_utils import finalize_extracted_dataset, scan_annotations
 from utils.audio import apply_cosine_edge_fade, get_audio_info, load_audio, peak_normalize, save_audio
 from utils.types import ConfigSource, PathLike
 from utils.utils import load_config_section, pick_config
@@ -398,7 +396,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-@hydra.main(version_base=None, config_path="../../configs/dataset", config_name="extract_denoise")
+_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs" / "dataset")
+
+
+@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="extract_denoise")
 def _hydra_main(cfg: DictConfig) -> None:
     extract_and_denoise_dataset(cfg=cfg)
 

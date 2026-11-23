@@ -1,6 +1,6 @@
 # Dataset Pipeline Commands (`src/dataset/`)
 
-Command reference for the four runnable dataset preparation scripts in `src/dataset/` (for Python API details of helper modules like `latent_dataset.py` or `utils.py`, see `docs/api/dataset.html`).
+Command reference for the four runnable dataset preparation scripts in `src/dataset/` (for Python API details of helper modules like `latent_dataset.py` or `prep_utils.py`, see `docs/api/dataset.html`).
 
 | Command | Script | Config |
 |---|---|---|

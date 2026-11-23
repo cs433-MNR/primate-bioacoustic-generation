@@ -295,7 +295,10 @@ def train(cfg: ConfigSource) -> Path:
     return ckpt_path
 
 
-@hydra.main(version_base=None, config_path="../../configs", config_name="dit")
+_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs")
+
+
+@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="dit")
 def main(cfg: DictConfig) -> None:
     """Hydra entrypoint for training `SmallAudioDiT`."""
     train(cfg)

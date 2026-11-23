@@ -454,7 +454,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-@hydra.main(version_base=None, config_path="../../configs/encoding", config_name="encodec")
+_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs" / "encoding")
+
+
+@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="encodec")
 def _hydra_main(cfg: DictConfig) -> None:
     encode_dataset(cfg=cfg)
 
