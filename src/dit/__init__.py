@@ -9,7 +9,7 @@ from .dit import (
     flow_matching_loss,
     sample_ode,
 )
-from .generation import synth
+from .generation import generate_latents, synth
 from .train import train
 
 __all__ = [
@@ -21,5 +21,6 @@ __all__ = [
     "flow_matching_loss",
     "sample_ode",
     "train",
+    "generate_latents",
     "synth",
 ]

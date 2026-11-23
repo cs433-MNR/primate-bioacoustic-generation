@@ -1,0 +1,49 @@
+# Configuration for extracting & separating individual primate calls with pretrained MixIT
+#
+# Usage:
+#   uv run python src/dataset/extract_mixit.py
+#   uv run python src/dataset/extract_mixit.py postfilter=true fade_sec=0.1
+#   uv run python src/dataset/extract_mixit.py fallback_species=[] min_keep_db=null
+
+device: auto
+
+annotations_csv: data/DataTaiNationalPark/Annotations_VocalUnits.csv
+wav_root: data/DataTaiNationalPark/VocalSequences
+delimiter: ";"
+
+out_dir: data/clips_mixit
+out_raw: data/clips_raw
+save_raw: false
+
+# Pretrained MixITSeparator settings (taiprimates.separation)
+model_name: tai-primates-m8
+window_sec: 4.0
+postfilter: true
+union_db: 12.0
+min_score: 3.0
+
+# Clip formatting tailored for encode.py -> CachedLatentDataset -> DiT
+call_pad: 0.2
+fade_sec: 0.1
+max_dur: 3.0
+target_sr: 22050
+peak_norm: 0.9
+
+# Fallback to spectral gating for species/clips where MixIT over-suppresses the call
+fallback_species:
+  - Petaurista
+min_keep_db: -20.0
+fallback_prop_decrease: 0.75
+
+# Automatic train/val/test split (identical seed & raw_file grouping as extract_denoise.yaml)
+create_splits: true
+train_ratio: 0.70
+val_ratio: 0.15
+test_ratio: 0.15
+group_col: raw_file
+seed: 42
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null

@@ -15,16 +15,16 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-import torchaudio
 
 from codec import SUPPORTED_CODECS, AudioCodec, load_codec, roundtrip_audio
+from dataset.split import VALID_SPLITS, resolve_row_path
 from eval.classification import (
     evaluate_paired_classification,
     get_label_names,
     load_avex_classifier,
     print_per_class_report,
 )
-from utils.audio import load_audio
+from utils.audio import load_audio, save_audio
 from utils.utils import resolve_device
 
 
@@ -52,6 +52,7 @@ def load_eval_clips(
     task: str = "species",
     max_per_class: int = 20,
     seed: int = 42,
+    split: Optional[str] = None,
 ) -> List[Tuple[Path, int]]:
     """Sample a balanced set of `(wav_path, label_idx)` pairs from `clips_dir/index.csv`.
 
@@ -61,20 +62,39 @@ def load_eval_clips(
         max_per_class (int, optional): Maximum clips per class (`<= 0` uses all clips).
             Defaults to 20.
         seed (int, optional): Random seed for reproducible sampling. Defaults to 42.
+        split (str | None, optional): Optional split filter (`"train"`, `"val"`, or `"test"`).
+            Requires a `split` column in `index.csv`. Defaults to `None` (all clips).
 
     Returns:
         list[tuple[Path, int]]: Selected `(wav_path, class_index)` items.
     """
+    if split is not None and split not in VALID_SPLITS:
+        raise ValueError(f"Invalid split {split!r}. Expected one of {VALID_SPLITS} or None.")
+
     label_names = get_label_names(task)
     col = "species" if task == "species" else "call_type"
 
     by_class: Dict[int, List[Path]] = {i: [] for i in range(len(label_names))}
-    with open(clips_dir / "index.csv") as f:
-        for row in csv.DictReader(f):
-            lbl = row.get(col, "")
+    with open(clips_dir / "index.csv", newline="") as f:
+        header = f.readline()
+        f.seek(0)
+        delim = ";" if header.count(";") >= header.count(",") else ","
+        reader = csv.DictReader(f, delimiter=delim)
+        if split is not None and (reader.fieldnames is None or "split" not in reader.fieldnames):
+            raise KeyError(
+                f"{clips_dir / 'index.csv'} has no 'split' column. "
+                f"Run `python src/dataset/split.py --clips_dir {clips_dir}` first."
+            )
+        for row in reader:
+            if split is not None and (row.get("split") or "").strip().lower() != split:
+                continue
+            lbl = (row.get(col) or "").strip()
             if lbl not in label_names:
                 continue
-            p = Path(row["path"])
+            raw_path = resolve_row_path(row)
+            if raw_path is None:
+                continue
+            p = Path(raw_path)
             if not p.is_absolute():
                 p = clips_dir / p
             if p.exists():
@@ -132,8 +152,8 @@ def evaluate_codec(
         recon = roundtrip_audio(codec, wav, sr=sr)
 
         if save_dir is not None and idx < 18:
-            torchaudio.save(
-                str(save_dir / codec.name / f"{label_names[lbl]}_{wav_path.name}"),
+            save_audio(
+                save_dir / codec.name / f"{label_names[lbl]}_{wav_path.name}",
                 recon,
                 sr,
             )
@@ -172,6 +192,7 @@ def benchmark_codecs(
     clips_dir: Path,
     task: str = "species",
     max_per_class: int = 20,
+    split: Optional[str] = None,
     device: str = "auto",
     save_dir: Optional[Path] = None,
 ) -> List[Dict[str, object]]:
@@ -183,6 +204,8 @@ def benchmark_codecs(
         task (str, optional): Classifier head to evaluate (`"species"` or `"calltype"`).
             Defaults to `"species"`.
         max_per_class (int, optional): Max clips sampled per class. Defaults to 20.
+        split (str | None, optional): Optional split filter (`"train"`, `"val"`, or `"test"`).
+            Defaults to `None` (all clips).
         device (str, optional): Torch device (`"auto"`, `"cuda"`, `"mps"`, `"cpu"`).
             Defaults to `"auto"`.
         save_dir (Path | None, optional): Optional folder to save reconstructed samples.
@@ -191,11 +214,12 @@ def benchmark_codecs(
         list[dict]: Per-codec evaluation result dictionaries.
     """
     dev = resolve_device(device)
-    clips = load_eval_clips(clips_dir, task=task, max_per_class=max_per_class)
+    clips = load_eval_clips(clips_dir, task=task, max_per_class=max_per_class, split=split)
     if not clips:
         raise FileNotFoundError(f"No valid clips found in {clips_dir / 'index.csv'}")
 
-    print(f"Loaded {len(clips)} clips from {clips_dir} (task={task}, device={dev})")
+    split_note = f", split={split}" if split is not None else ""
+    print(f"Loaded {len(clips)} clips from {clips_dir} (task={task}{split_note}, device={dev})")
     classifier = load_avex_classifier(task, device=dev)
 
     results = []
@@ -238,9 +262,15 @@ if __name__ == "__main__":
         choices=list(SUPPORTED_CODECS),
         help="Codecs to benchmark",
     )
-    parser.add_argument("--clips_dir", type=str, default="clips_denoised_075")
+    parser.add_argument("--clips_dir", type=str, default="data/clips_denoised_075")
     parser.add_argument("--task", choices=["species", "calltype"], default="species")
     parser.add_argument("--max_per_class", type=int, default=20)
+    parser.add_argument(
+        "--split",
+        choices=list(VALID_SPLITS),
+        default=None,
+        help="Optional split filter from index.csv (train/val/test)",
+    )
     parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--save_dir", type=str, default=None, help="Optional folder for reconstructed wavs")
     args = parser.parse_args()
@@ -250,6 +280,7 @@ if __name__ == "__main__":
         clips_dir=Path(args.clips_dir),
         task=args.task,
         max_per_class=args.max_per_class,
+        split=args.split,
         device=args.device,
         save_dir=Path(args.save_dir) if args.save_dir else None,
     )

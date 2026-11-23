@@ -15,6 +15,7 @@ save_raw: false
 
 # Clip extraction & audio formatting
 call_pad: 0.2
+fade_sec: 0.1
 context_sec: 2.0
 max_dur: 3.0
 target_sr: 22050

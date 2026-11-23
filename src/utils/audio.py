@@ -174,3 +174,42 @@ def save_audio(path: Union[str, Path], wav: WaveformLike, sr: int) -> Path:
 
     sf.write(str(out_path), arr, int(sr))
     return out_path
+
+
+def peak_normalize(
+    wav: np.ndarray,
+    peak: float = 0.9,
+    min_amp: float = 1e-6,
+) -> Optional[np.ndarray]:
+    """Peak-normalize a 1D float32 waveform to `peak`; returns `None` if essentially silent."""
+    arr = np.asarray(wav, dtype=np.float32)
+    max_amp = float(np.abs(arr).max()) if arr.size > 0 else 0.0
+    if max_amp < min_amp:
+        return None
+    if peak > 0.0:
+        arr = (arr / max_amp) * float(peak)
+    return arr.astype(np.float32, copy=False)
+
+
+def apply_cosine_edge_fade(
+    wav: np.ndarray,
+    sr: int,
+    call_start: int,
+    call_end: int,
+    *,
+    fade_sec: float = 0.1,
+    core_pad_sec: float = 0.1,
+) -> np.ndarray:
+    """Keep full gain inside `[call_start - core_pad, call_end + core_pad]`, then cosine-fade edges.
+
+    Prevents step discontinuities when `encode.py` zero-pads shorter clips up to `max_sec`.
+    Adapted from `external/bio-acoustics-main/sound_isolation/make_sep_clips2.py`.
+    """
+    if fade_sec <= 0.0 or wav.size == 0:
+        return wav
+    k = int(round(core_pad_sec * sr))
+    f = max(1, int(round(fade_sec * sr)))
+    idx = np.arange(len(wav))
+    dist = np.maximum(np.maximum((call_start - k) - idx, idx - (call_end + k)), 0)
+    gain = np.where(dist >= f, 0.0, 0.5 * (1.0 + np.cos(np.pi * dist / f)))
+    return (wav * gain).astype(np.float32, copy=False)

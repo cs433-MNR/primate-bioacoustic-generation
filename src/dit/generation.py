@@ -46,7 +46,192 @@ _CLI_FLAGS = {
     "--source_wav",
     "--strength",
     "--seed",
+    "--save_latents",
+    "--latents_only",
 }
+
+
+@torch.no_grad()
+def generate_latents(
+    cfg: Optional[DictConfig | str | Path] = None,
+    *,
+    model: Optional[SmallAudioDiT] = None,
+    codec: Optional[AudioCodec] = None,
+    mean: Optional[torch.Tensor] = None,
+    std: Optional[torch.Tensor] = None,
+    max_frames: Optional[int] = None,
+    codec_sr: Optional[int] = None,
+    codec_stride: Optional[int] = None,
+    ckpt: Optional[str | Path] = None,
+    device: Optional[str] = None,
+    species: Optional[str] = None,
+    call_type: Optional[str] = None,
+    n_samples: Optional[int] = None,
+    duration: Optional[float] = None,
+    steps: Optional[int] = None,
+    cfg_species: Optional[float] = None,
+    cfg_call: Optional[float] = None,
+    source_wav: Optional[str | Path] = None,
+    strength: Optional[float] = None,
+    seed: Optional[int] = None,
+    out_latents: Optional[str | Path] = None,
+) -> tuple[torch.Tensor, torch.Tensor, dict]:
+    """Generate or edit codec latents with `SmallAudioDiT` without decoding to waveforms.
+
+    Useful for latent-space evaluation (e.g., `eval.LatentGaussianMixture`), visualizations,
+    or batching decoding separately. When `source_wav` is `None`, the audio codec is not
+    loaded at all.
+
+    Args:
+        cfg: Optional Hydra `DictConfig` or YAML path.
+        model: Optional preloaded `SmallAudioDiT` in eval mode (skips loading `ckpt`).
+        codec: Optional preloaded `AudioCodec` (only needed when `source_wav` is set).
+        mean: Per-channel latent mean `(D_lat,)` when `model` is passed.
+        std: Per-channel latent std `(D_lat,)` when `model` is passed.
+        max_frames: Maximum latent frame count when `model` is passed.
+        codec_sr: Codec sample rate in Hz when `model` is passed without `codec`.
+        codec_stride: Codec stride in samples when `model` is passed without `codec`.
+        ckpt: Path to trained checkpoint `.pt` file.
+        device: Torch device (`"auto"`, `"cuda"`, `"mps"`, or `"cpu"`).
+        species: Target species in `CLASSES`, or `"none"` for unconstrained.
+        call_type: Target call type in `CALL_TYPES`, or `"none"` for unconstrained.
+        n_samples: Number of latent sequences to generate.
+        duration: Target clip duration in seconds (ignored when `source_wav` is set).
+        steps: Number of Euler ODE integration steps.
+        cfg_species: Species Classifier-Free Guidance weight.
+        cfg_call: Call-type Classifier-Free Guidance weight.
+        source_wav: Optional real `.wav` clip for SDEdit-style latent editing.
+        strength: Edit strength in `(0, 1]` when `source_wav` is provided.
+        seed: Optional RNG seed for reproducible counterfactuals.
+        out_latents: Optional `.pt` file path to save the generated latents and metadata.
+
+    Returns:
+        tuple[torch.Tensor, torch.Tensor, dict]: `(z, z_norm, meta)` where:
+            - `z`: Un-normalized codec latents `(N, T_lat, D_lat)` on CPU (ready for `decode_latent`).
+            - `z_norm`: Z-score normalized latents `(N, T_lat, D_lat)` on CPU (matching
+              `CachedLatentDataset` / `LatentGaussianMixture`).
+            - `meta`: Dictionary with `codec`, `codec_sr`, `codec_stride`, `species`,
+              `call_type`, `source_wav`, `strength`, `n_samples`, `device`, and `_codec_obj`.
+    """
+    gen_cfg, loaded = load_config_section(cfg, section="generation")
+    cfg_device = (
+        loaded.get("device", gen_cfg.get("device", None)) if loaded is not None else None
+    )
+
+    resolved_device = resolve_device(device or cfg_device or "auto")
+    resolved_ckpt = pick_config(ckpt, gen_cfg, "ckpt", "out/dit/dit_encodec.pt")
+    resolved_species = str(pick_config(species, gen_cfg, "species", "Diana"))
+    resolved_call_type = str(pick_config(call_type, gen_cfg, "call_type", "Alarm"))
+    resolved_n_samples = int(pick_config(n_samples, gen_cfg, "n_samples", 4))
+    resolved_duration = float(pick_config(duration, gen_cfg, "duration", 3.0))
+    resolved_steps = int(pick_config(steps, gen_cfg, "steps", 20))
+    resolved_cfg_species = float(pick_config(cfg_species, gen_cfg, "cfg_species", 3.0))
+    resolved_cfg_call = float(pick_config(cfg_call, gen_cfg, "cfg_call", 3.0))
+    resolved_source_wav = pick_config(source_wav, gen_cfg, "source_wav", None)
+    resolved_strength = float(pick_config(strength, gen_cfg, "strength", 0.6))
+    resolved_seed = pick_config(seed, gen_cfg, "seed", None)
+    if resolved_seed is not None:
+        resolved_seed = int(resolved_seed)
+
+    if model is None:
+        ckpt_data = torch.load(Path(resolved_ckpt), map_location=resolved_device, weights_only=True)
+        codec_name = str(ckpt_data.get("codec", "encodec"))
+        resolved_sr = int(ckpt_data.get("codec_sr", codec.sample_rate if codec is not None else 24000))
+        resolved_stride = int(ckpt_data.get("codec_stride", codec.stride if codec is not None else 320))
+        model = SmallAudioDiT(**ckpt_data["cfg"]).to(resolved_device).eval()
+        model.load_state_dict(ckpt_data["ema"])
+        mean_t = ckpt_data["mean"].to(resolved_device)
+        std_t = ckpt_data["std"].to(resolved_device)
+        resolved_max_frames = int(
+            ckpt_data.get("max_frames", int(3.0 * resolved_sr) // resolved_stride)
+        )
+        d_lat = int(ckpt_data["cfg"]["d_lat"])
+    else:
+        if mean is None or std is None:
+            raise ValueError(
+                "When passing a preloaded `model`, you must also provide `mean` and `std`."
+            )
+        codec_name = codec.name if codec is not None else "unknown"
+        resolved_sr = int(codec_sr if codec_sr is not None else (codec.sample_rate if codec is not None else 24000))
+        resolved_stride = int(codec_stride if codec_stride is not None else (codec.stride if codec is not None else 320))
+        model = model.to(resolved_device).eval()
+        mean_t = mean.to(resolved_device)
+        std_t = std.to(resolved_device)
+        resolved_max_frames = (
+            int(max_frames)
+            if max_frames is not None
+            else int(resolved_duration * resolved_sr) // resolved_stride
+        )
+        d_lat = int(mean_t.shape[0])
+
+    sp_idx = model.n_species if resolved_species == "none" else CLASSES.index(resolved_species)
+    ct_idx = model.n_calls if resolved_call_type == "none" else CALL_TYPES.index(resolved_call_type)
+    sp = torch.full((resolved_n_samples,), sp_idx, dtype=torch.long, device=resolved_device)
+    ct = torch.full((resolved_n_samples,), ct_idx, dtype=torch.long, device=resolved_device)
+
+    x_source = None
+    if resolved_source_wav is not None:
+        if codec is None:
+            codec = load_codec(codec_name, device=resolved_device)
+        wav, _ = load_audio(resolved_source_wav, target_sr=codec.sample_rate, target_channels=1, ndim=2)
+        max_samp = resolved_max_frames * codec.stride
+        wav = wav[:, :max_samp]
+        z_src = encode_audio(codec, wav, sr=codec.sample_rate).squeeze(0)  # (T, D_lat)
+        z_src_norm = (z_src - mean_t) / std_t
+        x_source = z_src_norm.unsqueeze(0).expand(resolved_n_samples, -1, -1).contiguous()
+        n_frames = x_source.shape[1]
+    else:
+        n_frames = max(
+            1, min(resolved_max_frames, int(resolved_duration * resolved_sr) // resolved_stride)
+        )
+
+    z_norm = sample_ode(
+        model,
+        shape=(resolved_n_samples, n_frames, d_lat),
+        species=sp,
+        call_type=ct,
+        steps=resolved_steps,
+        cfg_species=resolved_cfg_species,
+        cfg_call=resolved_cfg_call,
+        x_source=x_source,
+        strength=resolved_strength,
+        seed=resolved_seed,
+        device=resolved_device,
+    )
+    z = (z_norm * std_t + mean_t).cpu()                             # (N, T, D_lat)
+    z_norm_cpu = z_norm.cpu()
+
+    if out_latents is not None:
+        out_lat_path = Path(out_latents)
+        out_lat_path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {
+                "codec": codec_name,
+                "codec_sr": resolved_sr,
+                "codec_stride": resolved_stride,
+                "latents": z,
+                "latents_norm": z_norm_cpu,
+                "species": resolved_species,
+                "call_type": resolved_call_type,
+                "mean": mean_t.cpu(),
+                "std": std_t.cpu(),
+            },
+            out_lat_path,
+        )
+
+    meta = {
+        "codec": codec_name,
+        "codec_sr": resolved_sr,
+        "codec_stride": resolved_stride,
+        "species": resolved_species,
+        "call_type": resolved_call_type,
+        "source_wav": resolved_source_wav,
+        "strength": resolved_strength,
+        "n_samples": resolved_n_samples,
+        "device": resolved_device,
+        "_codec_obj": codec,
+    }
+    return z, z_norm_cpu, meta
 
 
 @torch.no_grad()
@@ -71,12 +256,13 @@ def synth(
     source_wav: Optional[str | Path] = None,
     strength: Optional[float] = None,
     seed: Optional[int] = None,
+    save_latents: bool = False,
 ) -> tuple[torch.Tensor, int, list[Path]]:
     """Synthesize or edit primate call `.wav` files with `SmallAudioDiT`.
 
-    Can be driven by a Hydra `DictConfig` / YAML path (`cfg`), explicit keyword arguments,
-    and/or preloaded `(model, codec, mean, std)` objects in memory. Any explicit keyword
-    argument overrides the corresponding value from `cfg`.
+    Generates latents via `generate_latents(...)`, decodes them to waveforms with the
+    audio codec, and optionally saves `.wav` files (and `.pt` latents when `save_latents=True`).
+    For latent-only generation without decoding, call `generate_latents(...)` directly.
 
     Args:
         cfg (DictConfig | str | Path | None): Optional Hydra config or path to a YAML file.
@@ -98,111 +284,77 @@ def synth(
         source_wav (str | Path | None): Optional real `.wav` clip for SDEdit-style transfer.
         strength (float | None): Edit strength in `(0, 1]` when `source_wav` is provided.
         seed (int | None): Optional RNG seed for reproducible counterfactual swaps.
+        save_latents (bool, optional): If `True` and `out_dir` is set, also saves the
+            generated latents to `out_dir / f"{tag}_latents.pt"`. Defaults to `False`.
 
     Returns:
         tuple[torch.Tensor, int, list[Path]]: `(wavs, sample_rate, saved_paths)` where
             `wavs` has shape `(n_samples, 1, T_wav)` on CPU.
     """
-    gen_cfg, loaded = load_config_section(cfg, section="generation")
-    cfg_device = (
-        loaded.get("device", gen_cfg.get("device", None)) if loaded is not None else None
+    gen_cfg, _ = load_config_section(cfg, section="generation")
+    resolved_out_dir = (
+        out_dir
+        if cfg is None
+        else (out_dir if out_dir != "out/dit/audio_out" else gen_cfg.get("out_dir", out_dir))
     )
 
-    resolved_device = resolve_device(device or cfg_device or "auto")
-    resolved_ckpt = pick_config(ckpt, gen_cfg, "ckpt", "out/dit/dit_encodec.pt")
-    resolved_out_dir = out_dir if cfg is None else (out_dir if out_dir != "out/dit/audio_out" else gen_cfg.get("out_dir", out_dir))
-    resolved_species = str(pick_config(species, gen_cfg, "species", "Diana"))
-    resolved_call_type = str(pick_config(call_type, gen_cfg, "call_type", "Alarm"))
-    resolved_n_samples = int(pick_config(n_samples, gen_cfg, "n_samples", 4))
-    resolved_duration = float(pick_config(duration, gen_cfg, "duration", 3.0))
-    resolved_steps = int(pick_config(steps, gen_cfg, "steps", 20))
-    resolved_cfg_species = float(pick_config(cfg_species, gen_cfg, "cfg_species", 3.0))
-    resolved_cfg_call = float(pick_config(cfg_call, gen_cfg, "cfg_call", 3.0))
-    resolved_source_wav = pick_config(source_wav, gen_cfg, "source_wav", None)
-    resolved_strength = float(pick_config(strength, gen_cfg, "strength", 0.6))
-    resolved_seed = pick_config(seed, gen_cfg, "seed", None)
-    if resolved_seed is not None:
-        resolved_seed = int(resolved_seed)
-
-    if model is None:
-        ckpt_data = torch.load(Path(resolved_ckpt), map_location=resolved_device, weights_only=True)
-        codec_name = ckpt_data.get("codec", "encodec")
-        if codec is None:
-            codec = load_codec(codec_name, device=resolved_device)
-        model = SmallAudioDiT(**ckpt_data["cfg"]).to(resolved_device).eval()
-        model.load_state_dict(ckpt_data["ema"])
-        mean_t = ckpt_data["mean"].to(resolved_device)
-        std_t = ckpt_data["std"].to(resolved_device)
-        resolved_max_frames = int(
-            ckpt_data.get("max_frames", int(3.0 * codec.sample_rate) // codec.stride)
-        )
-        d_lat = int(ckpt_data["cfg"]["d_lat"])
-    else:
-        if codec is None or mean is None or std is None:
-            raise ValueError(
-                "When passing a preloaded `model`, you must also provide `codec`, `mean`, and `std`."
-            )
-        model = model.to(resolved_device).eval()
-        mean_t = mean.to(resolved_device)
-        std_t = std.to(resolved_device)
-        resolved_max_frames = (
-            int(max_frames)
-            if max_frames is not None
-            else int(resolved_duration * codec.sample_rate) // codec.stride
-        )
-        d_lat = int(mean_t.shape[0])
-
-    sp_idx = model.n_species if resolved_species == "none" else CLASSES.index(resolved_species)
-    ct_idx = model.n_calls if resolved_call_type == "none" else CALL_TYPES.index(resolved_call_type)
-    sp = torch.full((resolved_n_samples,), sp_idx, dtype=torch.long, device=resolved_device)
-    ct = torch.full((resolved_n_samples,), ct_idx, dtype=torch.long, device=resolved_device)
-
-    x_source = None
-    if resolved_source_wav is not None:
-        wav, _ = load_audio(resolved_source_wav,target_sr=codec.sample_rate,target_channels=1,ndim=2)
-        max_samp = resolved_max_frames * codec.stride
-        wav = wav[:, :max_samp]
-        z_src = encode_audio(codec, wav, sr=codec.sample_rate).squeeze(0)  # (T, D_lat)
-        z_src_norm = (z_src - mean_t) / std_t
-        x_source = z_src_norm.unsqueeze(0).expand(resolved_n_samples, -1, -1).contiguous()
-        n_frames = x_source.shape[1]
-    else:
-        n_frames = max(
-            1, min(resolved_max_frames, int(resolved_duration * codec.sample_rate) // codec.stride)
-        )
-
-    z_norm = sample_ode(
-        model,
-        shape=(resolved_n_samples, n_frames, d_lat),
-        species=sp,
-        call_type=ct,
-        steps=resolved_steps,
-        cfg_species=resolved_cfg_species,
-        cfg_call=resolved_cfg_call,
-        x_source=x_source,
-        strength=resolved_strength,
-        seed=resolved_seed,
-        device=resolved_device,
+    z, z_norm, meta = generate_latents(
+        cfg=cfg,
+        model=model,
+        codec=codec,
+        mean=mean,
+        std=std,
+        max_frames=max_frames,
+        ckpt=ckpt,
+        device=device,
+        species=species,
+        call_type=call_type,
+        n_samples=n_samples,
+        duration=duration,
+        steps=steps,
+        cfg_species=cfg_species,
+        cfg_call=cfg_call,
+        source_wav=source_wav,
+        strength=strength,
+        seed=seed,
     )
-    z = z_norm * std_t + mean_t                                     # (N, T, D_lat)
-    wavs = decode_latent(codec, z, mono=True).cpu()                 # (N, 1, T_wav)
+
+    resolved_codec = meta["_codec_obj"]
+    if resolved_codec is None:
+        resolved_codec = load_codec(meta["codec"], device=meta["device"])
+
+    wavs = decode_latent(resolved_codec, z.to(meta["device"]), mono=True).cpu()  # (N, 1, T_wav)
 
     saved_paths: list[Path] = []
     if resolved_out_dir is not None:
         out_path_dir = Path(resolved_out_dir)
         out_path_dir.mkdir(parents=True, exist_ok=True)
-        tag = f"{resolved_species}_{resolved_call_type}"
-        if resolved_source_wav is not None:
-            tag = f"edit_{Path(resolved_source_wav).stem}_to_{tag}_s{resolved_strength:.2f}"
-        for i in range(resolved_n_samples):
+        tag = f"{meta['species']}_{meta['call_type']}"
+        if meta["source_wav"] is not None:
+            tag = f"edit_{Path(meta['source_wav']).stem}_to_{tag}_s{meta['strength']:.2f}"
+        for i in range(meta["n_samples"]):
             out_path = out_path_dir / f"{tag}_{i:02d}.wav"
-            save_audio(out_path, wavs[i], codec.sample_rate)
+            save_audio(out_path, wavs[i], resolved_codec.sample_rate)
             saved_paths.append(out_path)
+        if save_latents:
+            lat_path = out_path_dir / f"{tag}_latents.pt"
+            torch.save(
+                {
+                    "codec": meta["codec"],
+                    "codec_sr": resolved_codec.sample_rate,
+                    "codec_stride": resolved_codec.stride,
+                    "latents": z,
+                    "latents_norm": z_norm,
+                    "species": meta["species"],
+                    "call_type": meta["call_type"],
+                },
+                lat_path,
+            )
         print(
-            f"Generated {resolved_n_samples} clips in {out_path_dir} "
-            f"(codec={codec.name}, sr={codec.sample_rate} Hz)"
+            f"Generated {meta['n_samples']} clips in {out_path_dir} "
+            f"(codec={resolved_codec.name}, sr={resolved_codec.sample_rate} Hz)"
         )
-    return wavs, codec.sample_rate, saved_paths
+    return wavs, resolved_codec.sample_rate, saved_paths
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
@@ -222,6 +374,17 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--source_wav", type=str, default=None, help="Real clip to edit/transfer")
     parser.add_argument("--strength", type=float, default=0.6, help="Edit strength in (0, 1]")
     parser.add_argument("--seed", type=int, default=None, help="Fix noise seed for counterfactuals")
+    parser.add_argument(
+        "--save_latents",
+        action="store_true",
+        help="Also save generated latents as a .pt file alongside the .wav outputs",
+    )
+    parser.add_argument(
+        "--latents_only",
+        type=str,
+        default=None,
+        help="Generate latents without decoding to audio and save to this .pt path",
+    )
     return parser
 
 
@@ -237,6 +400,13 @@ def _uses_argparse_cli(argv: list[str]) -> bool:
 if __name__ == "__main__":
     if _uses_argparse_cli(sys.argv[1:]):
         args = _build_arg_parser().parse_args()
-        synth(**vars(args))
+        kwargs = vars(args)
+        latents_only_path = kwargs.pop("latents_only")
+        if latents_only_path is not None:
+            kwargs.pop("out_dir", None)
+            kwargs.pop("save_latents", None)
+            generate_latents(out_latents=latents_only_path, **kwargs)
+        else:
+            synth(**kwargs)
     else:
         _hydra_main()

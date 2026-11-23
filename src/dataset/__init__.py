@@ -2,6 +2,7 @@
 
 from .encode import encode_dataset
 from .extract_denoise import estimate_noise_and_denoise, extract_and_denoise_dataset
+from .extract_mixit import extract_and_separate_dataset
 from .latent_dataset import CachedLatentDataset, make_balanced_loader, make_eval_loader
 from .split import (
     ID_TO_SPLIT,
@@ -19,6 +20,7 @@ __all__ = [
     "split_index_csv",
     "estimate_noise_and_denoise",
     "extract_and_denoise_dataset",
+    "extract_and_separate_dataset",
     "encode_dataset",
     "CachedLatentDataset",
     "make_balanced_loader",

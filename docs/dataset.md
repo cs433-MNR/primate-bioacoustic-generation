@@ -22,12 +22,13 @@ Cuts each annotated call in `Annotations_VocalUnits.csv` out of `VocalSequences/
 | `delimiter` | *(Hydra / Python only)* | `str` | `";"` | Column delimiter used to read `annotations_csv`, write `out_denoised/index.csv`, and run `split_index_csv` |
 | `out_denoised` | `--out_denoised` | `str \| Path` | `data/clips_denoised_075` | Output directory for denoised clips and `index.csv` |
 | `out_raw` | `--out_raw` | `str \| Path` | `data/clips_raw` | Output directory for matching un-denoised clips (used only when `save_raw=True`) |
-| `save_raw` | `--save_raw` / `--no_save_raw` | `bool` | `False` | Whether to also save peak-normalized un-denoised clips to `out_raw` |
+| `save_raw` | `--save_raw` / `--no_save_raw` | `bool` | `False` | Whether to also save peak-normalized un-denoised clips and a matching `index.csv` (with identical splits) to `out_raw` |
 
 #### Clip Extraction & Audio Formatting
 | Parameter / Hydra key | CLI Flag (`argparse`) | Type | Default | Description |
 |---|---|---|---|---|
 | `call_pad` | `--call_pad` | `float` | `0.2` | Padding (seconds) added before and after `[begin, end]` in each saved clip |
+| `fade_sec` | `--fade_sec` | `float` | `0.1` | Cosine edge fade duration (seconds) outside `[call - 0.1s, call + 0.1s]` (`0.0` disables) |
 | `context_sec` | `--context_sec` | `float` | `2.0` | Extra context (seconds) loaded before/after the call to estimate the background noise profile |
 | `max_dur` | `--max_dur` | `float` | `3.0` | Maximum saved clip duration in seconds |
 | `target_sr` | `--target_sr` | `int` | `22050` | Output sample rate in Hz (mono) |

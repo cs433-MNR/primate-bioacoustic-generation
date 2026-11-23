@@ -20,21 +20,19 @@ Supports three usage modes:
        index_path = extract_and_denoise_dataset(prop_decrease=0.75, out_denoised="data/clips_denoised_075")
 """
 
+from dataset.utils import finalize_extracted_dataset, scan_annotations
 import argparse
-import csv
 import sys
-from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import hydra
 import numpy as np
-import torch
 from omegaconf import DictConfig
 
-from common.constants import CALL_TYPES, CLASSES
+
 from dataset.split import split_index_csv
-from utils.audio import get_audio_info, load_audio, save_audio
+from utils.audio import get_audio_info, load_audio, save_audio, apply_cosine_edge_fade, peak_normalize
 from utils.utils import load_config_section, pick_config
 from tqdm import tqdm
 
@@ -50,6 +48,7 @@ _CLI_FLAGS = {
     "--no_save_raw",
     "--prop_decrease",
     "--call_pad",
+    "--fade_sec",
     "--context_sec",
     "--max_dur",
     "--target_sr",
@@ -117,7 +116,6 @@ def estimate_noise_and_denoise(
     )
     return np.asarray(denoised, dtype=np.float32)
 
-
 def extract_and_denoise_dataset(
     cfg: Optional[DictConfig | str | Path] = None,
     *,
@@ -128,6 +126,7 @@ def extract_and_denoise_dataset(
     save_raw: Optional[bool] = None,
     delimiter: Optional[str] = None,
     call_pad: Optional[float] = None,
+    fade_sec: Optional[float] = None,
     context_sec: Optional[float] = None,
     max_dur: Optional[float] = None,
     target_sr: Optional[int] = None,
@@ -163,6 +162,9 @@ def extract_and_denoise_dataset(
         save_raw: Whether to also save un-denoised extracted clips to `out_raw`. Defaults to False.
         delimiter: CSV delimiter for `annotations_csv`. Defaults to `";"`.
         call_pad: Padding (seconds) added before/after each call in the saved clip. Defaults to 0.2.
+        fade_sec: Cosine edge fade duration (seconds) outside `[call - 0.1s, call + 0.1s]` to
+            prevent step clicks when `encode.py` zero-pads shorter clips (`0.0` disables).
+            Defaults to 0.1.
         context_sec: Extra context (seconds) loaded around each call to estimate the noise profile.
             Defaults to 2.0.
         max_dur: Maximum saved clip duration in seconds. Defaults to 3.0.
@@ -204,6 +206,7 @@ def extract_and_denoise_dataset(
     csv_delim = str(pick_config(delimiter, cfg_dict, "delimiter", ";"))
 
     pad_s = float(pick_config(call_pad, cfg_dict, "call_pad", 0.2))
+    fade_s = float(pick_config(fade_sec, cfg_dict, "fade_sec", 0.1))
     ctx_s = float(pick_config(context_sec, cfg_dict, "context_sec", 2.0))
     max_clip_s = float(pick_config(max_dur, cfg_dict, "max_dur", 3.0))
     sr = int(pick_config(target_sr, cfg_dict, "target_sr", 22050))
@@ -222,43 +225,7 @@ def extract_and_denoise_dataset(
     split_group_col = pick_config(group_col, cfg_dict, "group_col", "raw_file")
     split_seed = int(pick_config(seed, cfg_dict, "seed", 42))
 
-    if not csv_path.exists():
-        raise FileNotFoundError(f"Annotations CSV not found: {csv_path}")
-    if not wav_dir.exists():
-        raise FileNotFoundError(f"VocalSequences directory not found: {wav_dir}")
-
-    print(f"Scanning annotations in {csv_path} ...")
-    wav_index = {f.name: f for f in wav_dir.rglob("*.wav")}
-
-    # Read CSV file and create a dictionary file -> list of calls in file
-    # Note: Annotate_VocalUnits contains multiple row per file, here we merge them in a singel filename -> list
-    by_file: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
-    with open(csv_path, newline="") as f:
-        for row in csv.DictReader(f, delimiter=csv_delim):
-            sp = (row.get("Species") or "").strip()
-            ct = (row.get("CallTypes") or "").strip()
-            fname = (row.get("SequenceFile") or "").strip()
-            if sp not in CLASSES or ct not in CALL_TYPES or fname not in wav_index:
-                continue
-            by_file[fname].append(
-                {
-                    "species": sp,
-                    "call_type": ct,
-                    "source_file": fname,
-                    "raw_file": (row.get("RawFile") or "").strip(),
-                    "date": (row.get("date") or "").strip(),
-                    "time": (row.get("time") or "").strip(),
-                    "zone": (row.get("Zones") or row.get("Zone") or "").strip(),
-                    "begin": float(row["begin_time_s"]),
-                    "end": float(row["end_time_s"]),
-                }
-            )
-
-    total_segments = sum(len(v) for v in by_file.values()) # number of segmens, should be the same as CSV rows ideally
-    print(f"  Sequence files : {len(by_file)}")
-    print(f"  Total segments : {total_segments}")
-    if total_segments == 0:
-        raise RuntimeError(f"No matching annotated calls found in {csv_path} / {wav_dir}")
+    wav_index, by_file = scan_annotations(csv_path, wav_dir, delimiter=csv_delim)
 
     denoised_dir.mkdir(parents=True, exist_ok=True)
     if do_save_raw:
@@ -340,23 +307,23 @@ def extract_and_denoise_dataset(
                     skipped += 1
                     continue
 
-                clip_den = torch.from_numpy(denoised_np[trim_s:trim_e]).unsqueeze(0)
-                # Normalize peak: clip / max_amplitude * target_amplitude
-                if peak > 0.0:
-                    max_amp = float(clip_den.abs().max())
-                    if max_amp > 0.0:
-                        clip_den = clip_den / max_amp * peak
+                clip_den_np = denoised_np[trim_s:trim_e]
+                if fade_s > 0.0:
+                    clip_den_np = apply_cosine_edge_fade(
+                        clip_den_np, sr, call_s - trim_s, call_e - trim_s, fade_sec=fade_s
+                    )
+                clip_den = peak_normalize(clip_den_np, peak=peak)
+                if clip_den is None:
+                    skipped += 1
+                    continue
                 save_audio(dst_den, clip_den, sr)
 
                 raw_rel_str = ""
                 if dst_raw is not None:
-                    clip_raw = torch.from_numpy(ctx_np[trim_s:trim_e]).unsqueeze(0)
-                    if peak > 0.0:
-                        max_amp_raw = float(clip_raw.abs().max())
-                        if max_amp_raw > 0.0:
-                            clip_raw = clip_raw / max_amp_raw * peak
-                    save_audio(dst_raw, clip_raw, sr)
-                    raw_rel_str = rel_path.as_posix()
+                    clip_raw = peak_normalize(ctx_np[trim_s:trim_e], peak=peak)
+                    if clip_raw is not None:
+                        save_audio(dst_raw, clip_raw, sr)
+                        raw_rel_str = rel_path.as_posix()
 
                 saved_dur = (trim_e - trim_s) / float(sr)
                 index_rows.append(
@@ -379,38 +346,20 @@ def extract_and_denoise_dataset(
                 print(f"  Skipped {fname}[{idx}]: {exc}")
                 skipped += 1
 
-    if not index_rows:
-        raise RuntimeError("No clips were successfully extracted.")
-
-    index_path = denoised_dir / "index.csv"
-    fieldnames = list(index_rows[0].keys())
-    with open(index_path, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter=csv_delim)
-        writer.writeheader()
-        writer.writerows(index_rows)
-
-    print(f"\nExtraction & denoising complete -> {denoised_dir}")
-    print(f"  Saved   : {len(index_rows)}")
-    print(f"  Skipped : {skipped}")
-    print(f"  Index   : {index_path}")
-
-    if do_split:
-        print(f"\nAssigning grouped & stratified splits (group_col={split_group_col!r}) ...")
-        split_index_csv(
-            clips_dir=denoised_dir,
-            index_csv=index_path,
-            train_ratio=tr_ratio,
-            val_ratio=va_ratio,
-            test_ratio=te_ratio,
-            seed=split_seed,
-            group_by_source=True,
-            group_col=split_group_col,
-            check_files_exist=True,
-            overwrite=True,
-            csv_delimiter=csv_delim,
-        )
-
-    return index_path
+    return finalize_extracted_dataset(
+        index_rows,
+        denoised_dir,
+        delimiter=csv_delim,
+        do_split=do_split,
+        train_ratio=tr_ratio,
+        val_ratio=va_ratio,
+        test_ratio=te_ratio,
+        group_col=split_group_col,
+        seed=split_seed,
+        raw_dir=raw_dir if do_save_raw else None,
+        skipped=skipped,
+        label="Extraction & denoising",
+    )
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
@@ -431,6 +380,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no_save_raw", action="store_true", help="Do not save un-denoised extracted clips")
     parser.add_argument("--prop_decrease", type=float, default=None, help="Spectral gating noise reduction (0..1)")
     parser.add_argument("--call_pad", type=float, default=None, help="Padding around call in seconds")
+    parser.add_argument("--fade_sec", type=float, default=None, help="Cosine edge fade in seconds (0 disables)")
     parser.add_argument("--context_sec", type=float, default=None, help="Extra context for noise profile in seconds")
     parser.add_argument("--max_dur", type=float, default=None, help="Max saved clip duration in seconds")
     parser.add_argument("--target_sr", type=int, default=None, help="Target sample rate in Hz")
@@ -456,7 +406,8 @@ def _uses_argparse_cli(argv: List[str]) -> bool:
     return any(arg.split("=", 1)[0] in _CLI_FLAGS for arg in argv)
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """CLI entrypoint supporting both Hydra YAML overrides and explicit `--flag` arguments."""
     if _uses_argparse_cli(sys.argv[1:]):
         args = _build_arg_parser().parse_args()
         save_raw_val: Optional[bool] = None
@@ -480,6 +431,7 @@ if __name__ == "__main__":
             save_raw=save_raw_val,
             prop_decrease=args.prop_decrease,
             call_pad=args.call_pad,
+            fade_sec=args.fade_sec,
             context_sec=args.context_sec,
             max_dur=args.max_dur,
             target_sr=args.target_sr,
@@ -490,3 +442,7 @@ if __name__ == "__main__":
         )
     else:
         _hydra_main()
+
+
+if __name__ == "__main__":
+    main()

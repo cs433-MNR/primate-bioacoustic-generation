@@ -1,5 +1,6 @@
 """Audio and dataset visualization/inspection utilities."""
 
+from .audio_player import build_audio_player_html, play_audio
 from .audio_plots import (
     compare_audio,
     plot_audio_summary,
@@ -17,6 +18,8 @@ from .dataset import (
 )
 
 __all__ = [
+    "play_audio",
+    "build_audio_player_html",
     "plot_waveform",
     "plot_spectrogram",
     "plot_mel_spectrogram",

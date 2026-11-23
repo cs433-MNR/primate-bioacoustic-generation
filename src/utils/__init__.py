@@ -7,6 +7,8 @@ from .audio import (
     load_audio,
     prepare_waveform,
     save_audio,
+    apply_cosine_edge_fade, 
+    peak_normalize
 )
 from .utils import load_config_section, load_dict_config, pick_config, resolve_device
 
