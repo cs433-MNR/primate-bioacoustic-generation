@@ -10,7 +10,7 @@ from .dit import (
     sample_ode,
 )
 from .generation import generate_latents, synth
-from .train import train
+from .trainer import train
 
 __all__ = [
     "SmallAudioDiT",

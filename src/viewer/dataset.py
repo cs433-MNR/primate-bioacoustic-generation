@@ -20,7 +20,9 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
 import pandas as pd
 
-DatasetSource = Union[str, Path, pd.DataFrame, Sequence[Mapping[str, Any]]]
+from utils.types import PathLike
+
+DatasetSource = Union[PathLike, pd.DataFrame, Sequence[Mapping[str, Any]]]
 
 DEFAULT_SPLIT_ORDER: Tuple[str, ...] = ("train", "val", "test")
 _GROUP_CANDIDATE_COLS: Tuple[str, ...] = (

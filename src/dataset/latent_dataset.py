@@ -2,10 +2,12 @@
 
 from collections import Counter
 from pathlib import Path
-from typing import Optional, Union
+from typing import Optional
 
 import torch
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
+
+from utils.types import PathLike
 
 from .split import SPLIT_TO_ID, VALID_SPLITS
 
@@ -17,12 +19,12 @@ class CachedLatentDataset(Dataset):
     preventing validation/test leakage even when loading `split="val"` or `split="test"`.
 
     Args:
-        cache_path (str | Path): Path to the `.pt` cache created by `dataset.encode`.
+        cache_path (PathLike): Path to the `.pt` cache created by `dataset.encode`.
         split (str | None, optional): Optional split filter (`"train"`, `"val"`, or `"test"`).
             If `None`, loads all clips in the cache. Defaults to `None`.
     """
 
-    def __init__(self, cache_path: Union[str, Path], split: Optional[str] = None):
+    def __init__(self, cache_path: PathLike, split: Optional[str] = None):
         if split is not None and split not in SPLIT_TO_ID:
             raise ValueError(
                 f"Invalid split {split!r}. Expected one of {VALID_SPLITS} or None."

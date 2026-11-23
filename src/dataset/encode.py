@@ -36,6 +36,7 @@ from codec import SUPPORTED_CODECS, encode_audio, load_codec
 from common.constants import CALL_TYPES, CLASSES
 from dataset.split import SPLIT_TO_ID, VALID_SPLITS, assign_splits, resolve_row_path
 from utils.audio import load_audio
+from utils.types import ConfigSource, PathLike
 from utils.utils import load_config_section, pick_config, resolve_device
 
 _CLI_FLAGS = {
@@ -208,11 +209,11 @@ def _collect_valid_clips(
 
 @torch.no_grad()
 def encode_dataset(
-    cfg: Optional[DictConfig | str | Path] = None,
+    cfg: Optional[ConfigSource] = None,
     *,
     codec: Optional[str] = None,
-    clips_dir: Optional[str | Path] = None,
-    cache: Optional[str | Path] = None,
+    clips_dir: Optional[PathLike] = None,
+    cache: Optional[PathLike] = None,
     max_sec: Optional[float] = None,
     max_items: Optional[int] = None,
     seed: Optional[int] = None,

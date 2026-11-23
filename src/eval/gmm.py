@@ -11,7 +11,7 @@ Supports both 2D embeddings `(N, D)` (e.g., AVEX embeddings) and 3D codec latent
 `(N, T_lat, D_lat)` with optional boolean `pad_mask` via temporal pooling.
 """
 
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 import torch
@@ -20,7 +20,7 @@ from sklearn.decomposition import PCA
 from sklearn.mixture import GaussianMixture
 from sklearn.preprocessing import StandardScaler
 
-ArrayLike = Union[np.ndarray, torch.Tensor]
+from utils.types import ArrayLike
 
 
 def pool_latents(

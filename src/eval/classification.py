@@ -8,7 +8,7 @@ Reusable across:
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -16,13 +16,10 @@ import torch
 from common.classification import per_class_metrics
 from common.constants import CALL_TYPES, CLASSES
 from utils.audio import load_audio
+from utils.types import AudioBatch, AudioItem, LabelItem, SampleRateArg
 from utils.utils import resolve_device
 
 AVEX_SR = 16000  # Native sample rate expected by AVEX / LinearClassifier
-
-AudioItem = Union[str, Path, torch.Tensor, np.ndarray]
-AudioBatch = Union[torch.Tensor, Sequence[AudioItem]]
-LabelItem = Union[int, str]
 
 
 def get_label_names(task: str = "species") -> List[str]:
@@ -50,7 +47,7 @@ def _to_mono_16k_np(item: AudioItem, sr: Optional[int] = None) -> np.ndarray:
 
 def prepare_audio_for_avex(
     audio: AudioBatch,
-    sr: Optional[Union[int, Sequence[int]]] = None,
+    sr: Optional[SampleRateArg] = None,
 ) -> List[np.ndarray]:
     """Normalize a batch of waveforms or file paths into 1D 16 kHz NumPy arrays for AVEX.
 
@@ -91,7 +88,7 @@ def _encode_labels(labels: Sequence[LabelItem], label_names: Sequence[str]) -> n
 
 def classify_avex(
     audio: AudioBatch,
-    sr: Optional[Union[int, Sequence[int]]] = None,
+    sr: Optional[SampleRateArg] = None,
     task: str = "species",
     classifier: Optional[Any] = None,
     device: str = "auto",
@@ -128,7 +125,7 @@ def classify_avex(
 def evaluate_classification(
     audio: AudioBatch,
     labels: Sequence[LabelItem],
-    sr: Optional[Union[int, Sequence[int]]] = None,
+    sr: Optional[SampleRateArg] = None,
     task: str = "species",
     classifier: Optional[Any] = None,
     device: str = "auto",
@@ -181,8 +178,8 @@ def evaluate_paired_classification(
     ref_audio: AudioBatch,
     est_audio: AudioBatch,
     labels: Sequence[LabelItem],
-    ref_sr: Optional[Union[int, Sequence[int]]] = None,
-    est_sr: Optional[Union[int, Sequence[int]]] = None,
+    ref_sr: Optional[SampleRateArg] = None,
+    est_sr: Optional[SampleRateArg] = None,
     task: str = "species",
     classifier: Optional[Any] = None,
     device: str = "auto",

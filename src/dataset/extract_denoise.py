@@ -31,8 +31,9 @@ import numpy as np
 from omegaconf import DictConfig
 
 
-from dataset.split import split_index_csv
-from utils.audio import get_audio_info, load_audio, save_audio, apply_cosine_edge_fade, peak_normalize
+from dataset.utils import finalize_extracted_dataset, scan_annotations
+from utils.audio import apply_cosine_edge_fade, get_audio_info, load_audio, peak_normalize, save_audio
+from utils.types import ConfigSource, PathLike
 from utils.utils import load_config_section, pick_config
 from tqdm import tqdm
 
@@ -117,12 +118,12 @@ def estimate_noise_and_denoise(
     return np.asarray(denoised, dtype=np.float32)
 
 def extract_and_denoise_dataset(
-    cfg: Optional[DictConfig | str | Path] = None,
+    cfg: Optional[ConfigSource] = None,
     *,
-    annotations_csv: Optional[str | Path] = None,
-    wav_root: Optional[str | Path] = None,
-    out_denoised: Optional[str | Path] = None,
-    out_raw: Optional[str | Path] = None,
+    annotations_csv: Optional[PathLike] = None,
+    wav_root: Optional[PathLike] = None,
+    out_denoised: Optional[PathLike] = None,
+    out_raw: Optional[PathLike] = None,
     save_raw: Optional[bool] = None,
     delimiter: Optional[str] = None,
     call_pad: Optional[float] = None,

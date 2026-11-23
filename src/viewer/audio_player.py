@@ -28,7 +28,8 @@ import torchaudio
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from .audio_plots import AudioInput, _load_mono_audio
+from utils.types import AudioInput
+from .audio_plots import _load_mono_audio
 
 
 def _encode_wav_base64(wav: torch.Tensor, sr: int) -> str:

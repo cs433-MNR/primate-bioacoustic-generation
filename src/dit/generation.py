@@ -30,6 +30,7 @@ from codec import AudioCodec, decode_latent, encode_audio, load_codec
 from common.constants import CALL_TYPES, CLASSES
 from dit.dit import SmallAudioDiT, sample_ode
 from utils.audio import load_audio, save_audio
+from utils.types import ConfigSource, PathLike
 from utils.utils import load_config_section, pick_config, resolve_device
 
 _CLI_FLAGS = {
@@ -53,7 +54,7 @@ _CLI_FLAGS = {
 
 @torch.no_grad()
 def generate_latents(
-    cfg: Optional[DictConfig | str | Path] = None,
+    cfg: Optional[ConfigSource] = None,
     *,
     model: Optional[SmallAudioDiT] = None,
     codec: Optional[AudioCodec] = None,
@@ -62,7 +63,7 @@ def generate_latents(
     max_frames: Optional[int] = None,
     codec_sr: Optional[int] = None,
     codec_stride: Optional[int] = None,
-    ckpt: Optional[str | Path] = None,
+    ckpt: Optional[PathLike] = None,
     device: Optional[str] = None,
     species: Optional[str] = None,
     call_type: Optional[str] = None,
@@ -71,10 +72,10 @@ def generate_latents(
     steps: Optional[int] = None,
     cfg_species: Optional[float] = None,
     cfg_call: Optional[float] = None,
-    source_wav: Optional[str | Path] = None,
+    source_wav: Optional[PathLike] = None,
     strength: Optional[float] = None,
     seed: Optional[int] = None,
-    out_latents: Optional[str | Path] = None,
+    out_latents: Optional[PathLike] = None,
 ) -> tuple[torch.Tensor, torch.Tensor, dict]:
     """Generate or edit codec latents with `SmallAudioDiT` without decoding to waveforms.
 
@@ -236,15 +237,15 @@ def generate_latents(
 
 @torch.no_grad()
 def synth(
-    cfg: Optional[DictConfig | str | Path] = None,
+    cfg: Optional[ConfigSource] = None,
     *, # only cfg can be passed positional
     model: Optional[SmallAudioDiT] = None,
     codec: Optional[AudioCodec] = None,
     mean: Optional[torch.Tensor] = None,
     std: Optional[torch.Tensor] = None,
     max_frames: Optional[int] = None,
-    ckpt: Optional[str | Path] = None,
-    out_dir: Optional[str | Path] = "out/dit/audio_out",
+    ckpt: Optional[PathLike] = None,
+    out_dir: Optional[PathLike] = "out/dit/audio_out",
     device: Optional[str] = None,
     species: Optional[str] = None,
     call_type: Optional[str] = None,
@@ -253,7 +254,7 @@ def synth(
     steps: Optional[int] = None,
     cfg_species: Optional[float] = None,
     cfg_call: Optional[float] = None,
-    source_wav: Optional[str | Path] = None,
+    source_wav: Optional[PathLike] = None,
     strength: Optional[float] = None,
     seed: Optional[int] = None,
     save_latents: bool = False,

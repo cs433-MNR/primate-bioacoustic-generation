@@ -1,22 +1,21 @@
 """Shared audio I/O (`soundfile`), channel-matching, shape normalization, and resampling utilities."""
 
 from pathlib import Path
-from typing import Optional, Tuple, Union
+from typing import Optional, Tuple
 
 import numpy as np
 import soundfile as sf
 import torch
 import torchaudio
 
-WaveformLike = Union[torch.Tensor, np.ndarray]
-AudioSource = Union[str, Path, WaveformLike, Tuple[WaveformLike, int]]
+from .types import AudioSource, DeviceLike, PathLike, WaveformLike
 
 
-def get_audio_info(path: Union[str, Path]) -> Tuple[int, int]:
+def get_audio_info(path: PathLike) -> Tuple[int, int]:
     """Read `(sample_rate, num_frames)` from an audio file header without decoding samples.
 
     Args:
-        path (str | Path): Path to the audio file.
+        path (PathLike): Path to the audio file.
 
     Returns:
         tuple[int, int]: `(sample_rate, num_frames)`.
@@ -31,7 +30,7 @@ def prepare_waveform(
     target_sr: Optional[int] = None,
     target_channels: Optional[int] = 1,
     ndim: int = 3,
-    device: Optional[Union[str, torch.device]] = None,
+    device: Optional[DeviceLike] = None,
 ) -> torch.Tensor:
     """Standardize a waveform tensor/array in shape, channel count, sample rate, and device.
 
@@ -91,7 +90,7 @@ def load_audio(
     target_sr: Optional[int] = None,
     target_channels: Optional[int] = 1,
     ndim: int = 2,
-    device: Optional[Union[str, torch.device]] = None,
+    device: Optional[DeviceLike] = None,
     frame_offset: int = 0,
     num_frames: int = -1,
 ) -> Tuple[torch.Tensor, int]:
@@ -144,7 +143,7 @@ def load_audio(
     return wav, out_sr
 
 
-def save_audio(path: Union[str, Path], wav: WaveformLike, sr: int) -> Path:
+def save_audio(path: PathLike, wav: WaveformLike, sr: int) -> Path:
     """Save a `(T,)`, `(C, T)`, or `(1, C, T)` waveform tensor/array to disk via `soundfile`.
 
     Automatically creates parent directories if needed.

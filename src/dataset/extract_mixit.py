@@ -27,14 +27,10 @@ import hydra
 import numpy as np
 from omegaconf import DictConfig
 
-from dataset.utils import scan_annotations, finalize_extracted_dataset
-
-from dataset.extract_denoise import (
-    apply_cosine_edge_fade,
-    estimate_noise_and_denoise,
-    peak_normalize,
-)
-from utils.audio import get_audio_info, load_audio, prepare_waveform, save_audio, apply_cosine_edge_fade, peak_normalize
+from dataset.extract_denoise import estimate_noise_and_denoise
+from dataset.utils import finalize_extracted_dataset, scan_annotations
+from utils.audio import apply_cosine_edge_fade, get_audio_info, load_audio, peak_normalize, prepare_waveform, save_audio
+from utils.types import ConfigSource, PathLike
 from utils.utils import load_config_section, pick_config, resolve_device
 
 try:
@@ -116,12 +112,12 @@ def _fallback_denoise_clip(
 
 
 def extract_and_separate_dataset(
-    cfg: Optional[DictConfig | str | Path] = None,
+    cfg: Optional[ConfigSource] = None,
     *,
-    annotations_csv: Optional[str | Path] = None,
-    wav_root: Optional[str | Path] = None,
-    out_dir: Optional[str | Path] = None,
-    out_raw: Optional[str | Path] = None,
+    annotations_csv: Optional[PathLike] = None,
+    wav_root: Optional[PathLike] = None,
+    out_dir: Optional[PathLike] = None,
+    out_raw: Optional[PathLike] = None,
     save_raw: Optional[bool] = None,
     delimiter: Optional[str] = None,
     model_name: Optional[str] = None,

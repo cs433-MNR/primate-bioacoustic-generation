@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 from common.constants import CLASSES, CALL_TYPES
 
-from dataset import split_index_csv
+from .split import split_index_csv
 
 
 def scan_annotations(

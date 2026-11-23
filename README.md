@@ -58,6 +58,8 @@ pip install -r requirements.txt
 
 ### 1. Extract & Denoise
 
+
+#### Denoising
 To extract and denoise from the DataTaiNationalPark VocalSequence dataset use:
 
 ```bash
@@ -70,4 +72,16 @@ Note that it creates already train, test and validation splits (as a column in t
 
 Refer to [docs/dataset.md](./docs/dataset.md) for more information. 
 
+#### MixIt Audio separation
 
+Denoisign alone some general noise, but it is insufficient to remove stationary frequency bands from other animal sounds or the wind. 
+
+Run the `mixit_m8_tai` sound separator from `TaiPrimates` on the entire dataset using
+
+```bash
+python src/dataset/extract_mixit.py 
+```
+
+The default configuration returns a the sound-separated dataset in  `clips_mixit` in `data/` according to the configuration in[`config/dataset/extract_mixit`](./configs/dataset/extract_mixit.yaml).
+
+Refer to [docs/dataset.md](./docs/dataset.md) for more information. 

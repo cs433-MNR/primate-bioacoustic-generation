@@ -10,7 +10,7 @@ tuple (`torch.Tensor | np.ndarray`), and optionally save the figure to disk.
 """
 
 from pathlib import Path
-from typing import Optional, Tuple, Union
+from typing import Optional
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -20,8 +20,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from utils.audio import load_audio
-
-AudioInput = Union[str, Path, Tuple[Union[torch.Tensor, np.ndarray], int]]
+from utils.types import AudioInput, PathLike
 
 
 def _load_mono_audio(audio: AudioInput) -> tuple[torch.Tensor, int]:
@@ -30,7 +29,7 @@ def _load_mono_audio(audio: AudioInput) -> tuple[torch.Tensor, int]:
     return wav.detach(), sr
 
 
-def _finalize_fig(fig: Figure, save_path: Optional[Union[str, Path]] = None) -> Figure:
+def _finalize_fig(fig: Figure, save_path: Optional[PathLike] = None) -> Figure:
     fig.tight_layout()
     if save_path is not None:
         out = Path(save_path)
@@ -44,7 +43,7 @@ def plot_waveform(
     ax: Optional[Axes] = None,
     title: str = "Waveform",
     color: str = "#2b6cb0",
-    save_path: Optional[Union[str, Path]] = None,
+    save_path: Optional[PathLike] = None,
 ) -> tuple[Figure, Axes]:
     """Plot time-domain amplitude waveform."""
     wav, sr = _load_mono_audio(audio)
@@ -76,7 +75,7 @@ def plot_spectrogram(
     cmap: str = "magma",
     ax: Optional[Axes] = None,
     title: str = "Spectrogram (dB)",
-    save_path: Optional[Union[str, Path]] = None,
+    save_path: Optional[PathLike] = None,
 ) -> tuple[Figure, Axes]:
     """Plot log-magnitude STFT spectrogram in decibels.
     
@@ -121,7 +120,7 @@ def plot_mel_spectrogram(
     cmap: str = "magma",
     ax: Optional[Axes] = None,
     title: str = "Mel-Spectrogram (dB)",
-    save_path: Optional[Union[str, Path]] = None,
+    save_path: Optional[PathLike] = None,
 ) -> tuple[Figure, Axes]:
     """
     Plot log-Mel spectrogram in decibels.
@@ -169,7 +168,7 @@ def plot_intensity(
     ax: Optional[Axes] = None,
     title: str = "Intensity / RMS Energy (dB)",
     color: str = "#dd6b20",
-    save_path: Optional[Union[str, Path]] = None,
+    save_path: Optional[PathLike] = None,
 ) -> tuple[Figure, Axes]:
     """Plot short-time RMS intensity envelope in dB relative to full scale (dBFS)."""
     wav, sr = _load_mono_audio(audio)
@@ -207,7 +206,7 @@ def plot_audio_summary(
     title: str = "Audio Analysis",
     n_fft: int = 1024,
     hop_length: int = 256,
-    save_path: Optional[Union[str, Path]] = None,
+    save_path: Optional[PathLike] = None,
 ) -> Figure:
     """Create a 3-panel summary figure: Waveform, STFT Spectrogram, and Intensity (dB)."""
     fig, axes = plt.subplots(3, 1, figsize=(11, 8.5), sharex=True)
@@ -224,7 +223,7 @@ def compare_audio(
     gen_label: str = "Generated",
     n_fft: int = 1024,
     hop_length: int = 256,
-    save_path: Optional[Union[str, Path]] = None,
+    save_path: Optional[PathLike] = None,
 ) -> Figure:
     """Side-by-side comparison of Spectrograms and Intensity envelopes for two audio clips."""
     fig, axes = plt.subplots(2, 2, figsize=(13, 6.5))

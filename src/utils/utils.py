@@ -6,8 +6,10 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 import torch
 from omegaconf import DictConfig, OmegaConf
 
+from .types import ConfigSource
 
-def load_dict_config(cfg: DictConfig | str | Path) -> DictConfig:
+
+def load_dict_config(cfg: ConfigSource) -> DictConfig:
     """Resolve a Hydra `DictConfig` or load and validate a YAML config file path."""
     if isinstance(cfg, (str, Path)):
         loaded = OmegaConf.load(Path(cfg))
@@ -17,7 +19,7 @@ def load_dict_config(cfg: DictConfig | str | Path) -> DictConfig:
 
 
 def load_config_section(
-    cfg: Optional[DictConfig | str | Path],
+    cfg: Optional[ConfigSource],
     section: Optional[str] = None,
 ) -> Tuple[Dict[str, Any], Optional[DictConfig]]:
     """Load an optional Hydra/YAML config and extract a resolved plain dict for `section`.

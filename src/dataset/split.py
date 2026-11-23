@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from common.constants import CALL_TYPES, CLASSES
+from utils.types import PathLike
 
 VALID_SPLITS: Tuple[str, str, str] = ("train", "val", "test")
 SPLIT_TO_ID: Dict[str, int] = {name: idx for idx, name in enumerate(VALID_SPLITS)} # map {0: train, 1: val, 2: test}
@@ -246,10 +247,10 @@ def assign_splits(
 
 
 def split_index_csv(
-    clips_dir: Optional[str | Path] = None,
+    clips_dir: Optional[PathLike] = None,
     *,
-    index_csv: Optional[str | Path] = None,
-    out_csv: Optional[str | Path] = None,
+    index_csv: Optional[PathLike] = None,
+    out_csv: Optional[PathLike] = None,
     train_ratio: float = 0.70,
     val_ratio: float = 0.15,
     test_ratio: float = 0.15,

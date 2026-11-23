@@ -3,12 +3,13 @@
 Designed to be architecture-agnostic so it can be shared across any future generative architectures.
 """
 
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 import torch
 from omegaconf import DictConfig, OmegaConf
 
 from common.constants import CALL_TYPES, CLASSES
+from utils.types import ConfigMapping, DeviceLike
 
 
 @torch.no_grad()
@@ -19,7 +20,7 @@ def log_wandb_audio_samples(
     sample_rate: int,
     mean: torch.Tensor,
     std: torch.Tensor,
-    device: str,
+    device: DeviceLike,
     step: int,
     preview_pairs: Sequence[Sequence[str]] = (("Diana", "Alarm"), ("Badius", "Contact")),
 ) -> None:
@@ -76,9 +77,9 @@ class WandbMonitor:
 
     def __init__(
         self,
-        wandb_cfg: DictConfig | Mapping[str, Any],
-        run_config: Mapping[str, Any] | DictConfig | None = None,
-        default_run_name: str | None = None,
+        wandb_cfg: ConfigMapping,
+        run_config: Optional[ConfigMapping] = None,
+        default_run_name: Optional[str] = None,
     ) -> None:
         if isinstance(wandb_cfg, DictConfig):
             cfg_dict = OmegaConf.to_container(wandb_cfg, resolve=True)

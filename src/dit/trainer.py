@@ -24,6 +24,7 @@ from common.constants import CALL_TYPES, CLASSES
 from dataset import CachedLatentDataset, make_balanced_loader, make_eval_loader
 from dit.dit import SmallAudioDiT, flow_matching_loss, sample_ode
 from monitoring import WandbMonitor
+from utils.types import ConfigSource, DeviceLike
 from utils.utils import load_dict_config, resolve_device
 
 
@@ -31,7 +32,7 @@ from utils.utils import load_dict_config, resolve_device
 def evaluate_loss(
     model: nn.Module,
     loader: torch.utils.data.DataLoader,
-    device: torch.device,
+    device: DeviceLike,
     eval_seed: int = 42,
 ) -> float:
     """Compute deterministic validation OT-Flow Matching loss without CFG dropout."""
@@ -69,7 +70,7 @@ def update_ema(ema_model: nn.Module, model: nn.Module, decay: float = 0.999) -> 
         p_ema.mul_(decay).add_(p, alpha=1.0 - decay) # in place operations
 
 
-def train(cfg: DictConfig | str | Path) -> Path:
+def train(cfg: ConfigSource) -> Path:
     """Train `SmallAudioDiT` with OT-Flow Matching, EMA weights, and cosine LR schedule.
 
     Accepts a Hydra `DictConfig` or a path to a YAML configuration file.
