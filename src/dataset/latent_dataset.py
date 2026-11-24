@@ -90,7 +90,7 @@ def make_balanced_loader(
     """
     pairs = list(zip(dataset.species.tolist(), dataset.call_types.tolist()))
     counts = Counter(pairs)
-    weights = [1.0 / counts[p] for p in pairs]
+    weights = [1.0 / counts[p] for p in pairs] # TODO: implement tempered power-law sampling and a cap
     sampler = WeightedRandomSampler(weights, num_samples=len(dataset), replacement=True)
     return DataLoader(
         dataset,

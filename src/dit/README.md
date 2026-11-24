@@ -125,12 +125,11 @@ The model has the following parameters:
 | Per DiTBlock | $DiT = 10 * D^2 + 3DH + 8D$ ||
 | Output Head (`final_norm`, `final_adaLN`, `out_proj`)| $2 D^2 + (d_l + 3)D + d_l$||
 
-This sums to:
-$$
-\text{Parameters}= L(10*D^2 + 2mD^2 + 8D) + 3D^2 + (2 d_l + S + C+ F + 8)D + d_l \approx 7.39\text{M}
-$$
+This sums to: 
 
-In Kaplan et al. (2020), "Scaling Laws for Neural Language Models" (arXiv:2001.08361), it is estimated that the forward + backward pass of a Transformer with $N$ non-embedding parameters, given $B$ batch size and $T$ tokens, would take around $6 NBT$ FLOPs per step. 
+$\text{Parameters}= L(10*D^2 + 2mD^2 + 8D) + 3D^2 + (2 d_l + S + C+ F + 8)D + d_l \approx 7.39\text{M}$
+
+In Kaplan et al. (2020), "Scaling Laws for Neural Language Models" ([arXiv:2001.08361](https://arxiv.org/abs/2001.08361)), it is estimated that the forward + backward pass of a Transformer with $N$ non-embedding parameters, given $B$ batch size and $T$ tokens, would take around $6 NBT$ FLOPs per step. 
 
 Thus in our case this would amount to $6 * 7.39M * B * T \approx 44.34BT$ FLOPs per step. With $B = 32$ and $T \approx 225$ (for Endodec 3.0s), then $7\,200$ tokens\step and $0.32$ TFLOPs/step.
 
