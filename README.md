@@ -89,3 +89,17 @@ python src/dataset/extract_mixit.py
 The default configuration returns a the sound-separated dataset in  `clips_mixit` in `data/` according to the configuration in[`config/dataset/extract_mixit`](./configs/dataset/extract_mixit.yaml).
 
 Refer to [docs/dataset.md](./docs/dataset.md) for more information. 
+
+
+## Documentation 
+
+Check [docs](docs/) for full code documentation with implementations details and usage of commands.
+
+> Use [Google styleguide](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings) formatting for docstrings
+
+Produce the HTML docs in `docs/api` by running
+
+```bash 
+uv run --with pdoc pdoc --docformat google -o docs/api codec dataset dit eval monitoring utils viewer    
+```
+
