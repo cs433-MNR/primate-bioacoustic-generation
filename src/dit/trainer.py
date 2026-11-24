@@ -284,7 +284,6 @@ def train(cfg: ConfigSource) -> Path:
                         device=dev,
                     ),
                     decode_fn=lambda z: decode_latent(preview_codec, z, mono=True),
-                    sample_rate=preview_codec.sample_rate,
                     mean=dataset.mean,
                     std=dataset.std,
                     device=dev,

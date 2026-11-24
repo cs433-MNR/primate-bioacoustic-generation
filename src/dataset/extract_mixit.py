@@ -288,17 +288,18 @@ def extract_and_separate_dataset(
                     win_sr = int(res.sample_rate)
 
                     # Resample to target_sr if needed
-                    call_wav = prepare_waveform(
-                        res.call, sr=win_sr, target_sr=sr, target_channels=1, ndim=1
-                    ).numpy()
+                    call_wav_t, _ = prepare_waveform(
+                        (res.call, win_sr), target_sr=sr, target_channels=1, ndim=1
+                    )
+                    call_wav = call_wav_t.numpy()
                     if dst_raw is not None:
-                        raw_full = prepare_waveform(
-                            res.call + res.residual,
-                            sr=win_sr,
+                        raw_full_t, _ = prepare_waveform(
+                            (res.call + res.residual, win_sr),
                             target_sr=sr,
                             target_channels=1,
                             ndim=1,
-                        ).numpy()
+                        )
+                        raw_full = raw_full_t.numpy()
                     else:
                         raw_full = None
 

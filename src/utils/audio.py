@@ -1,14 +1,25 @@
 """Shared audio I/O (`soundfile`), channel-matching, shape normalization, and resampling utilities."""
 
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple, Union
 
 import numpy as np
 import soundfile as sf
 import torch
 import torchaudio
 
-from .types import AudioSource, DeviceLike, PathLike, WaveformLike
+from .types import AudioSource, AudioTuple, DeviceLike, PathLike, WaveformLike
+
+
+def is_audio_tuple(obj: Any) -> bool:
+    """Return `True` if `obj` is an `AudioTuple` (`(WaveformLike, int)` pair)."""
+    return (
+        isinstance(obj, tuple)
+        and len(obj) == 2
+        and isinstance(obj[0], (torch.Tensor, np.ndarray))
+        and isinstance(obj[1], (int, np.integer))
+        and not isinstance(obj[1], bool)
+    )
 
 
 def get_audio_info(path: PathLike) -> Tuple[int, int]:
@@ -25,21 +36,24 @@ def get_audio_info(path: PathLike) -> Tuple[int, int]:
 
 
 def prepare_waveform(
-    wav: WaveformLike,
+    wav: Union[WaveformLike, AudioTuple],
     sr: Optional[int] = None,
     target_sr: Optional[int] = None,
     target_channels: Optional[int] = 1,
     ndim: int = 3,
     device: Optional[DeviceLike] = None,
-) -> torch.Tensor:
-    """Standardize a waveform tensor/array in shape, channel count, sample rate, and device.
+) -> Tuple[torch.Tensor, int]:
+    """Standardize a waveform tensor/array (or `AudioTuple`) in shape, channels, rate, and device.
 
     Channel downmixing happens *before* resampling (saving compute), while upmixing
-    (e.g., mono -> stereo for Oobleck) happens *after* resampling.
+    (e.g., mono -> stereo for Oobleck) happens *after* resampling. Always returns an
+    `AudioTuple` `(waveform, out_sr)`.
 
     Args:
-        wav (torch.Tensor | np.ndarray): Input audio of shape `(T,)`, `(C, T)`, or `(B, C, T)`.
-        sr (int | None, optional): Native sample rate of `wav` (required if resampling).
+        wav (WaveformLike | AudioTuple): Input audio of shape `(T,)`, `(C, T)`, or `(B, C, T)`,
+            or a `(waveform, sr)` `AudioTuple`.
+        sr (int | None, optional): Native sample rate of `wav` (required for a bare waveform
+            unless `target_sr` is set; inferred automatically when `wav` is an `AudioTuple`).
         target_sr (int | None, optional): Target sample rate in Hz (`None` skips resampling).
         target_channels (int | None, optional): Target channel count (`1` = mono, `2` = stereo,
             `None` = preserve input channels). Defaults to 1.
@@ -48,12 +62,30 @@ def prepare_waveform(
         device (str | torch.device | None, optional): Target device (`None` keeps current device).
 
     Returns:
-        torch.Tensor: Standardized `float32` waveform tensor.
+        tuple[torch.Tensor, int]: Standardized `(waveform, sample_rate)` `AudioTuple` with
+            `float32` tensor.
     """
     if ndim not in (1, 2, 3):
         raise ValueError(f"`ndim` must be 1, 2, or 3, got {ndim}.")
 
-    out = wav.float() if isinstance(wav, torch.Tensor) else torch.as_tensor(wav, dtype=torch.float32)
+    if is_audio_tuple(wav):
+        raw_wav, tuple_sr = wav[0], int(wav[1])  # type: ignore[index]
+        resolved_sr: Optional[int] = int(sr) if sr is not None else tuple_sr
+    else:
+        raw_wav = wav
+        resolved_sr = int(sr) if sr is not None else None
+
+    out_sr = int(target_sr) if target_sr is not None else resolved_sr
+    if out_sr is None:
+        raise ValueError(
+            "`sr` (or an `AudioTuple`) must be provided so the output sample rate is known."
+        )
+
+    out = (
+        raw_wav.float()
+        if isinstance(raw_wav, torch.Tensor)
+        else torch.as_tensor(raw_wav, dtype=torch.float32)
+    )
 
     if out.ndim == 1:
         out = out.unsqueeze(0).unsqueeze(0)          # (T,) -> (1, 1, T)
@@ -66,8 +98,8 @@ def prepare_waveform(
     if target_channels is not None and out.shape[1] > 1 and out.shape[1] != target_channels:
         out = out.mean(dim=1, keepdim=True)
 
-    if target_sr is not None and sr is not None and int(sr) != int(target_sr):
-        out = torchaudio.functional.resample(out, int(sr), int(target_sr))
+    if target_sr is not None and resolved_sr is not None and resolved_sr != int(target_sr):
+        out = torchaudio.functional.resample(out, resolved_sr, int(target_sr))
 
     # Upmix after resampling when expanding mono -> multi-channel (e.g., stereo for Oobleck)
     if target_channels is not None and out.shape[1] != target_channels:
@@ -81,7 +113,8 @@ def prepare_waveform(
 
     if device is not None:
         out = out.to(device)
-    return out
+
+    return out, out_sr
 
 
 def load_audio(
@@ -94,13 +127,13 @@ def load_audio(
     frame_offset: int = 0,
     num_frames: int = -1,
 ) -> Tuple[torch.Tensor, int]:
-    """Load or normalize audio from a file path, `(waveform, sr)` tuple, or tensor/array.
+    """Load or normalize audio from a file path, `AudioTuple`, or bare waveform.
 
     Uses `soundfile.read` for file I/O, supporting optional slice loading via `frame_offset`
     and `num_frames` without decoding the full file.
 
     Args:
-        audio: File path (`str | Path`), `(waveform, sample_rate)` tuple, or in-memory
+        audio: File path (`str | Path`), `(waveform, sample_rate)` `AudioTuple`, or in-memory
             `torch.Tensor` / `np.ndarray`.
         sr (int | None, optional): Sample rate of `audio` when passing a bare tensor/array.
         target_sr (int | None, optional): Target sample rate in Hz (`None` keeps native `sr`).
@@ -113,7 +146,7 @@ def load_audio(
             end of file). Defaults to -1.
 
     Returns:
-        tuple[torch.Tensor, int]: `(waveform, sample_rate)`.
+        tuple[torch.Tensor, int]: `(waveform, sample_rate)` (`AudioTuple`).
     """
     if isinstance(audio, (str, Path)):
         data, item_sr = sf.read(
@@ -124,14 +157,14 @@ def load_audio(
             always_2d=True,
         )
         raw: WaveformLike = torch.from_numpy(data.T.copy())  # (C, T)
-    elif isinstance(audio, tuple) and len(audio) == 2:
-        raw, item_sr = audio[0], int(audio[1])
+    elif is_audio_tuple(audio):
+        raw, item_sr = audio[0], int(audio[1])  # type: ignore[index]
     else:
         if sr is None:
             raise ValueError("`sr` must be provided when passing an in-memory waveform.")
-        raw, item_sr = audio, int(sr)
+        raw, item_sr = audio, int(sr)  # type: ignore[assignment]
 
-    wav = prepare_waveform(
+    return prepare_waveform(
         raw,
         sr=item_sr,
         target_sr=target_sr,
@@ -139,27 +172,40 @@ def load_audio(
         ndim=ndim,
         device=device,
     )
-    out_sr = int(target_sr) if target_sr is not None else int(item_sr)
-    return wav, out_sr
 
 
-def save_audio(path: PathLike, wav: WaveformLike, sr: int) -> Path:
-    """Save a `(T,)`, `(C, T)`, or `(1, C, T)` waveform tensor/array to disk via `soundfile`.
+def save_audio(
+    path: PathLike,
+    wav: Union[WaveformLike, AudioTuple],
+    sr: Optional[int] = None,
+) -> Path:
+    """Save a `(T,)`, `(C, T)`, or `(1, C, T)` waveform (or `AudioTuple`) to disk via `soundfile`.
 
-    Automatically creates parent directories if needed.
+    Automatically creates parent directories if needed. Accepts either a bare waveform plus
+    `sr` or a `(waveform, sr)` `AudioTuple` without needing a separate `sr` argument.
 
     Args:
         path (str | Path): Destination audio file path (e.g., `.wav`).
-        wav (torch.Tensor | np.ndarray): Waveform of shape `(T,)`, `(C, T)`, or `(1, C, T)`.
-        sr (int): Sample rate in Hz.
+        wav (WaveformLike | AudioTuple): Waveform of shape `(T,)`, `(C, T)`, or `(1, C, T)`,
+            or a `(waveform, sr)` `AudioTuple`.
+        sr (int | None, optional): Sample rate in Hz (required if `wav` is not an `AudioTuple`).
 
     Returns:
         Path: Path to the written audio file.
     """
+    if is_audio_tuple(wav):
+        raw_wav, tuple_sr = wav[0], int(wav[1])  # type: ignore[index]
+        resolved_sr = int(sr) if sr is not None else tuple_sr
+    else:
+        if sr is None:
+            raise ValueError("`sr` must be provided when passing a bare waveform instead of an `AudioTuple`.")
+        raw_wav = wav
+        resolved_sr = int(sr)
+
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    arr = wav.detach().cpu().numpy() if isinstance(wav, torch.Tensor) else np.asarray(wav)
+    arr = raw_wav.detach().cpu().numpy() if isinstance(raw_wav, torch.Tensor) else np.asarray(raw_wav)
     arr = arr.astype(np.float32, copy=False)
 
     if arr.ndim == 3:
@@ -171,7 +217,7 @@ def save_audio(path: PathLike, wav: WaveformLike, sr: int) -> Path:
     elif arr.ndim != 1:
         raise ValueError(f"Expected 1D, 2D, or 3D waveform, got shape {arr.shape}")
 
-    sf.write(str(out_path), arr, int(sr))
+    sf.write(str(out_path), arr, resolved_sr)
     return out_path
 
 

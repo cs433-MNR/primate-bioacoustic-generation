@@ -333,7 +333,7 @@ def encode_dataset(
         if wav.shape[1] < max_samp:
             wav = F.pad(wav, (0, max_samp - wav.shape[1]))
 
-        z = encode_audio(loaded_codec, wav, sr=loaded_codec.sample_rate).squeeze(0).cpu()
+        z = encode_audio(loaded_codec, (wav, loaded_codec.sample_rate)).squeeze(0).cpu()
         z = z[:max_frames]
         if z.shape[0] < max_frames:
             z = F.pad(z, (0, 0, 0, max_frames - z.shape[0]))

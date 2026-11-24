@@ -25,10 +25,10 @@ ArrayLike = Union[torch.Tensor, np.ndarray]
 WaveformLike = ArrayLike
 
 # Audio input & evaluation types
-AudioInput = Union[PathLike, Tuple[WaveformLike, int]]
-AudioSource = Union[PathLike, WaveformLike, Tuple[WaveformLike, int]]
-AudioItem = Union[PathLike, WaveformLike]
-AudioBatch = Union[torch.Tensor, Sequence[AudioItem]]
+AudioTuple = Tuple[WaveformLike, int]
+AudioInput = Union[PathLike, AudioTuple]
+AudioSource = Union[PathLike, WaveformLike, AudioTuple]
+AudioBatch = Union[torch.Tensor, AudioTuple, Sequence[AudioSource]]
 SampleRateArg = Union[int, Sequence[int]]
 LabelItem = Union[int, str]
 
@@ -39,9 +39,9 @@ __all__ = [
     "ConfigMapping",
     "ArrayLike",
     "WaveformLike",
+    "AudioTuple",
     "AudioInput",
     "AudioSource",
-    "AudioItem",
     "AudioBatch",
     "SampleRateArg",
     "LabelItem",

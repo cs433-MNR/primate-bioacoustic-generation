@@ -9,15 +9,14 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 
 from common.constants import CALL_TYPES, CLASSES
-from utils.types import ConfigMapping, DeviceLike
+from utils.types import AudioTuple, ConfigMapping, DeviceLike
 
 
 @torch.no_grad()
 def log_wandb_audio_samples(
     wandb_mod: Any,
     sample_latent_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
-    decode_fn: Callable[[torch.Tensor], torch.Tensor],
-    sample_rate: int,
+    decode_fn: Callable[[torch.Tensor], AudioTuple],
     mean: torch.Tensor,
     std: torch.Tensor,
     device: DeviceLike,
@@ -29,9 +28,8 @@ def log_wandb_audio_samples(
     Args:
         wandb_mod: Imported `wandb` module with an active run.
         sample_latent_fn: Callable `(species_idx_tensor, call_idx_tensor) -> z_norm` returning normalized latents of shape `(1, T_lat, D_lat)`.
-        decode_fn: Callable `z -> wav` decoding un-normalized latents `(1, T_lat, D_lat)`
-            into a mono waveform tensor.
-        sample_rate (int): Output waveform sample rate in Hz.
+        decode_fn: Callable `z -> AudioTuple` decoding un-normalized latents `(1, T_lat, D_lat)`
+            into a `(waveform, sample_rate)` `AudioTuple`.
         mean (torch.Tensor): Per-channel latent mean `(D_lat,)`.
         std (torch.Tensor): Per-channel latent std `(D_lat,)`.
         device (str): Torch device string.
@@ -51,11 +49,12 @@ def log_wandb_audio_samples(
 
         z_norm = sample_latent_fn(sp, ct)
         z = z_norm * std_d + mean_d
-        wav = decode_fn(z).squeeze().cpu().numpy()
+        wav_t, sr = decode_fn(z)
+        wav = wav_t.squeeze().cpu().numpy() if isinstance(wav_t, torch.Tensor) else wav_t.squeeze()
 
         audio_logs[f"samples/{sp_name}_{ct_name}"] = wandb_mod.Audio(
             wav,
-            sample_rate=sample_rate,
+            sample_rate=int(sr),
             caption=f"step {step} — {sp_name} {ct_name}",
         )
 
@@ -133,11 +132,10 @@ class WandbMonitor:
     def log_audio_previews(
         self,
         sample_latent_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
-        decode_fn: Callable[[torch.Tensor], torch.Tensor],
-        sample_rate: int,
+        decode_fn: Callable[[torch.Tensor], AudioTuple],
         mean: torch.Tensor,
         std: torch.Tensor,
-        device: str,
+        device: DeviceLike,
         step: int,
     ) -> None:
         """Generate and log fixed-seed audio previews at `step` if enabled."""
@@ -147,7 +145,6 @@ class WandbMonitor:
             wandb_mod=self._wandb,
             sample_latent_fn=sample_latent_fn,
             decode_fn=decode_fn,
-            sample_rate=sample_rate,
             mean=mean,
             std=std,
             device=device,

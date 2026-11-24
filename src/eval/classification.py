@@ -7,6 +7,7 @@ Reusable across:
 - **Saved `.wav` directories or in-memory PyTorch/NumPy waveform batches**
 """
 
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -14,8 +15,8 @@ import torch
 
 from common.classification import per_class_metrics
 from common.constants import CALL_TYPES, CLASSES
-from utils.audio import load_audio
-from utils.types import AudioBatch, AudioItem, LabelItem, SampleRateArg
+from utils.audio import is_audio_tuple, load_audio
+from utils.types import AudioBatch, AudioSource, LabelItem, SampleRateArg
 from utils.utils import resolve_device
 
 AVEX_SR = 16000  # Native sample rate expected by AVEX / LinearClassifier
@@ -38,8 +39,8 @@ def load_avex_classifier(task: str = "species", device: str = "auto") -> Any:
     return LinearClassifier.from_pretrained(task, device=dev)
 
 
-def _to_mono_16k_np(item: AudioItem, sr: Optional[int] = None) -> np.ndarray:
-    """Convert a `.wav` path, `torch.Tensor`, or `np.ndarray` to a 1D float32 16 kHz array."""
+def _to_mono_16k_np(item: AudioSource, sr: Optional[int] = None) -> np.ndarray:
+    """Convert a `.wav` path, `AudioTuple`, `torch.Tensor`, or `np.ndarray` to 1D 16 kHz array."""
     wav, _ = load_audio(item, sr=sr, target_sr=AVEX_SR, target_channels=1, ndim=1, device="cpu")
     return wav.detach().numpy()  # (T,)
 
@@ -48,30 +49,46 @@ def prepare_audio_for_avex(
     audio: AudioBatch,
     sr: Optional[SampleRateArg] = None,
 ) -> List[np.ndarray]:
-    """Normalize a batch of waveforms or file paths into 1D 16 kHz NumPy arrays for AVEX.
+    """Normalize a batch of waveforms, `AudioTuple`s, or file paths into 1D 16 kHz arrays for AVEX.
 
     Args:
-        audio: Either a batched tensor `(N, T)` / `(N, C, T)` or a sequence of `.wav` paths,
-            `torch.Tensor`s, or `np.ndarray`s.
+        audio: A batched tensor `(N, T)` / `(N, C, T)`, an `AudioTuple` `(waveform_or_batch, sr)`,
+            or a sequence of `.wav` paths, `AudioTuple`s, `torch.Tensor`s, or `np.ndarray`s.
         sr: Sample rate in Hz (single int for all items, sequence of ints per item, or
-            `None` when all items are file paths).
+            `None` when items are file paths or `AudioTuple`s).
 
     Returns:
         list[np.ndarray]: Mono 16 kHz float32 waveforms ready for `LinearClassifier`.
     """
-    if isinstance(audio, torch.Tensor):
+    resolved_sr: Optional[SampleRateArg] = sr
+    if is_audio_tuple(audio):
+        batch_wav, tuple_sr = audio[0], int(audio[1])  # type: ignore[index]
+        if resolved_sr is None:
+            resolved_sr = tuple_sr
+        if batch_wav.ndim == 1:
+            items: Sequence[AudioSource] = [batch_wav]
+        elif batch_wav.ndim in (2, 3):
+            items = [batch_wav[i] for i in range(batch_wav.shape[0])]
+        else:
+            raise ValueError(f"Unsupported batch waveform shape {tuple(batch_wav.shape)}")
+    elif isinstance(audio, (torch.Tensor, np.ndarray)):
         if audio.ndim == 1:
-            items: Sequence[AudioItem] = [audio]
+            items = [audio]
         elif audio.ndim in (2, 3):
             items = [audio[i] for i in range(audio.shape[0])]
         else:
             raise ValueError(f"Unsupported batch tensor shape {tuple(audio.shape)}")
+    elif isinstance(audio, (str, Path)):
+        items = [audio]
     else:
         items = list(audio)
 
     wavs_16k: List[np.ndarray] = []
     for idx, item in enumerate(items):
-        item_sr = sr[idx] if isinstance(sr, Sequence) else sr
+        if is_audio_tuple(item):
+            item_sr: Optional[int] = None
+        else:
+            item_sr = resolved_sr[idx] if isinstance(resolved_sr, Sequence) else resolved_sr
         wavs_16k.append(_to_mono_16k_np(item, sr=item_sr))
     return wavs_16k
 
@@ -95,8 +112,9 @@ def classify_avex(
     """Classify audio clips with the pretrained AVEX `LinearClassifier`.
 
     Args:
-        audio: Batched tensor `(N, C, T)` / `(N, T)` or sequence of `.wav` paths / waveforms.
-        sr: Sample rate(s) of in-memory waveforms (`None` if `audio` contains file paths).
+        audio: Batched tensor `(N, C, T)` / `(N, T)`, `AudioTuple`, or sequence of
+            `.wav` paths / `AudioTuple`s / waveforms.
+        sr: Sample rate(s) of bare waveforms (`None` if `audio` uses file paths or `AudioTuple`s).
         task: `"species"` or `"calltype"`.
         classifier: Optional preloaded `LinearClassifier` (loaded automatically if `None`).
         device: Torch device used if `classifier` must be loaded.
@@ -135,9 +153,10 @@ def evaluate_classification(
     the target `(species / call_type)` conditioning labels.
 
     Args:
-        audio: Generated or real clips (batched tensor or sequence of paths/waveforms).
+        audio: Generated or real clips (batched tensor, `AudioTuple`, or sequence of
+            paths / `AudioTuple`s / waveforms).
         labels: Ground-truth or target class labels (indices or string names).
-        sr: Sample rate(s) for in-memory waveforms (`None` for file paths).
+        sr: Sample rate(s) for bare waveforms (`None` for file paths or `AudioTuple`s).
         task: `"species"` or `"calltype"`.
         classifier: Optional preloaded `LinearClassifier`.
         device: Torch device used if `classifier` must be loaded.

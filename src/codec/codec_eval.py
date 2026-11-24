@@ -25,6 +25,7 @@ from eval.classification import (
     print_per_class_report,
 )
 from utils.audio import load_audio, save_audio
+from utils.types import AudioTuple
 from utils.utils import resolve_device
 
 
@@ -138,41 +139,37 @@ def evaluate_codec(
     label_names = get_label_names(task)
 
     y_true: List[int] = []
-    raw_wavs: List[np.ndarray] = []
-    recon_wavs: List[np.ndarray] = []
-    srs: List[int] = []
+    raw_clips: List[AudioTuple] = []
+    recon_clips: List[AudioTuple] = []
     si_sdrs: List[float] = []
 
     if save_dir is not None:
         (save_dir / codec.name).mkdir(parents=True, exist_ok=True)
 
     for idx, (wav_path, lbl) in enumerate(clips):
-        wav, sr = load_audio(wav_path, target_channels=1, ndim=2)
+        raw_clip = load_audio(wav_path, target_channels=1, ndim=2)
 
-        recon = roundtrip_audio(codec, wav, sr=sr)
+        recon_clip = roundtrip_audio(codec, raw_clip)
+        recon_wav, recon_sr = recon_clip
 
         if save_dir is not None and idx < 18:
             save_audio(
                 save_dir / codec.name / f"{label_names[lbl]}_{wav_path.name}",
-                recon,
-                sr,
+                recon_clip,
             )
 
-        raw_np = wav.squeeze(0).numpy()
-        recon_np = recon.squeeze(0).numpy()
+        raw_np = raw_clip[0].squeeze(0).numpy()
+        recon_np = recon_wav.squeeze(0).numpy()
         si_sdrs.append(compute_si_sdr(raw_np, recon_np))
 
-        raw_wavs.append(raw_np)
-        recon_wavs.append(recon_np)
-        srs.append(int(sr))
+        raw_clips.append((raw_np, raw_clip[1]))
+        recon_clips.append((recon_np, recon_sr))
         y_true.append(lbl)
 
     clf_metrics = evaluate_paired_classification(
-        ref_audio=raw_wavs,
-        est_audio=recon_wavs,
+        ref_audio=raw_clips,
+        est_audio=recon_clips,
         labels=y_true,
-        ref_sr=srs,
-        est_sr=srs,
         task=task,
         classifier=classifier,
     )

@@ -10,11 +10,11 @@ Supports three usage modes:
            --species Diana --call_type Alarm --cfg_species 3.5 --n_samples 4
 3. **Python / Notebook API**:
        # From a checkpoint or YAML config:
-       wavs, sr, paths = synth(ckpt="out/dit/dit_encodec.pt", species="Diana", out_dir=None)
-       wavs, sr, paths = synth(cfg="configs/dit.yaml", species="Badius")
-       # From an already-loaded model & codec in memory:
-       wavs, sr, paths = synth(model=ema_model, codec=codec, mean=mean, std=std,
-                               species="Diana", call_type="Alarm", out_dir=None)
+       audio, paths = synth(ckpt="out/dit/dit_encodec.pt", species="Diana", out_dir=None)
+       audio, paths = synth(cfg="configs/dit.yaml", species="Badius")
+       # From an already-loaded model & codec in memory (audio is an AudioTuple `(wavs, sr)`):
+       (wavs, sr), paths = synth(model=ema_model, codec=codec, mean=mean, std=std,
+                                 species="Diana", call_type="Alarm", out_dir=None)
 """
 
 import argparse
@@ -30,7 +30,7 @@ from codec import AudioCodec, decode_latent, encode_audio, load_codec
 from common.constants import CALL_TYPES, CLASSES
 from dit.dit import SmallAudioDiT, sample_ode
 from utils.audio import load_audio, save_audio
-from utils.types import ConfigSource, PathLike
+from utils.types import AudioInput, AudioTuple, ConfigSource, PathLike
 from utils.utils import load_config_section, pick_config, resolve_device
 
 _CLI_FLAGS = {
@@ -72,7 +72,7 @@ def generate_latents(
     steps: Optional[int] = None,
     cfg_species: Optional[float] = None,
     cfg_call: Optional[float] = None,
-    source_wav: Optional[PathLike] = None,
+    source_wav: Optional[AudioInput] = None,
     strength: Optional[float] = None,
     seed: Optional[int] = None,
     out_latents: Optional[PathLike] = None,
@@ -177,7 +177,7 @@ def generate_latents(
         wav, _ = load_audio(resolved_source_wav, target_sr=codec.sample_rate, target_channels=1, ndim=2)
         max_samp = resolved_max_frames * codec.stride
         wav = wav[:, :max_samp]
-        z_src = encode_audio(codec, wav, sr=codec.sample_rate).squeeze(0)  # (T, D_lat)
+        z_src = encode_audio(codec, (wav, codec.sample_rate)).squeeze(0)  # (T, D_lat)
         z_src_norm = (z_src - mean_t) / std_t
         x_source = z_src_norm.unsqueeze(0).expand(resolved_n_samples, -1, -1).contiguous()
         n_frames = x_source.shape[1]
@@ -254,11 +254,11 @@ def synth(
     steps: Optional[int] = None,
     cfg_species: Optional[float] = None,
     cfg_call: Optional[float] = None,
-    source_wav: Optional[PathLike] = None,
+    source_wav: Optional[AudioInput] = None,
     strength: Optional[float] = None,
     seed: Optional[int] = None,
     save_latents: bool = False,
-) -> tuple[torch.Tensor, int, list[Path]]:
+) -> tuple[AudioTuple, list[Path]]:
     """Synthesize or edit primate call `.wav` files with `SmallAudioDiT`.
 
     Generates latents via `generate_latents(...)`, decodes them to waveforms with the
@@ -282,14 +282,14 @@ def synth(
         steps (int | None): Number of Euler ODE integration steps.
         cfg_species (float | None): Species Classifier-Free Guidance weight.
         cfg_call (float | None): Call-type Classifier-Free Guidance weight.
-        source_wav (str | Path | None): Optional real `.wav` clip for SDEdit-style transfer.
+        source_wav (AudioInput | None): Optional real `.wav` path or `AudioTuple` for SDEdit transfer.
         strength (float | None): Edit strength in `(0, 1]` when `source_wav` is provided.
         seed (int | None): Optional RNG seed for reproducible counterfactual swaps.
         save_latents (bool, optional): If `True` and `out_dir` is set, also saves the
             generated latents to `out_dir / f"{tag}_latents.pt"`. Defaults to `False`.
 
     Returns:
-        tuple[torch.Tensor, int, list[Path]]: `(wavs, sample_rate, saved_paths)` where
+        tuple[AudioTuple, list[Path]]: `((wavs, sample_rate), saved_paths)` where
             `wavs` has shape `(n_samples, 1, T_wav)` on CPU.
     """
     gen_cfg, _ = load_config_section(cfg, section="generation")
@@ -324,7 +324,8 @@ def synth(
     if resolved_codec is None:
         resolved_codec = load_codec(meta["codec"], device=meta["device"])
 
-    wavs = decode_latent(resolved_codec, z.to(meta["device"]), mono=True).cpu()  # (N, 1, T_wav)
+    wavs, sr = decode_latent(resolved_codec, z.to(meta["device"]), mono=True)
+    wavs = wavs.cpu()  # (N, 1, T_wav)
 
     saved_paths: list[Path] = []
     if resolved_out_dir is not None:
@@ -332,17 +333,22 @@ def synth(
         out_path_dir.mkdir(parents=True, exist_ok=True)
         tag = f"{meta['species']}_{meta['call_type']}"
         if meta["source_wav"] is not None:
-            tag = f"edit_{Path(meta['source_wav']).stem}_to_{tag}_s{meta['strength']:.2f}"
+            src_name = (
+                Path(meta["source_wav"]).stem
+                if isinstance(meta["source_wav"], (str, Path))
+                else "audio"
+            )
+            tag = f"edit_{src_name}_to_{tag}_s{meta['strength']:.2f}"
         for i in range(meta["n_samples"]):
             out_path = out_path_dir / f"{tag}_{i:02d}.wav"
-            save_audio(out_path, wavs[i], resolved_codec.sample_rate)
+            save_audio(out_path, (wavs[i], sr))
             saved_paths.append(out_path)
         if save_latents:
             lat_path = out_path_dir / f"{tag}_latents.pt"
             torch.save(
                 {
                     "codec": meta["codec"],
-                    "codec_sr": resolved_codec.sample_rate,
+                    "codec_sr": sr,
                     "codec_stride": resolved_codec.stride,
                     "latents": z,
                     "latents_norm": z_norm,
@@ -353,9 +359,9 @@ def synth(
             )
         print(
             f"Generated {meta['n_samples']} clips in {out_path_dir} "
-            f"(codec={resolved_codec.name}, sr={resolved_codec.sample_rate} Hz)"
+            f"(codec={resolved_codec.name}, sr={sr} Hz)"
         )
-    return wavs, resolved_codec.sample_rate, saved_paths
+    return (wavs, sr), saved_paths
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
