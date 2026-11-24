@@ -26,12 +26,14 @@ dependencies = [
     "wandb",
     "taiprimates",
     "omegaconf>=2.3.1",
+    "peft >=0.22.0",
+    "scipy-stubs~=1.18.1",
 ]
 
 [project.optional-dependencies]
 dac = ["descript-audio-codec"]
 eval = ["avex"]
-notebooks = ["ipykernel"]
+notebooks = ["ipykernel", "ipywidgets"]
 dev = ["pytest"]
 
 [tool.setuptools.packages.find]

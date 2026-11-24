@@ -1,4 +1,7 @@
-"""Autoencoder Oobleck (Stable Audio Open VAE) continuous latent wrapper."""
+"""Autoencoder Oobleck (Stable Audio Open VAE) continuous latent wrapper.
+
+    IMPORTANT: To download the model, you need to accept the terms of use at https://huggingface.co/stabilityai/stable-audio-open-1.0, and be logged in to HuggingFace.
+"""
 
 import torch
 import torch.nn.functional as F
