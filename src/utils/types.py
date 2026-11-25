@@ -28,7 +28,7 @@ WaveformLike = ArrayLike
 AudioTuple = Tuple[WaveformLike, int]
 AudioInput = Union[PathLike, AudioTuple]
 AudioSource = Union[PathLike, WaveformLike, AudioTuple]
-AudioBatch = Union[torch.Tensor, AudioTuple, Sequence[AudioSource]]
+AudioBatch = Union[AudioSource, Sequence[AudioSource]]
 SampleRateArg = Union[int, Sequence[int]]
 LabelItem = Union[int, str]
 

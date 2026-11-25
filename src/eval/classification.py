@@ -6,9 +6,8 @@ Reusable across:
 - **Neural audio codecs** (paired round-trip evaluation in `codec.codec_eval`)
 - **Saved `.wav` directories or in-memory PyTorch/NumPy waveform batches**
 """
-
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
@@ -16,7 +15,7 @@ import torch
 from common.classification import per_class_metrics
 from common.constants import CALL_TYPES, CLASSES
 from utils.audio import is_audio_tuple, load_audio
-from utils.types import AudioBatch, AudioSource, LabelItem, SampleRateArg
+from utils.types import AudioBatch, AudioSource, LabelItem, SampleRateArg, WaveformLike
 from utils.utils import resolve_device
 
 AVEX_SR = 16000  # Native sample rate expected by AVEX / LinearClassifier
@@ -38,9 +37,89 @@ def load_avex_classifier(task: str = "species", device: str = "auto") -> Any:
     dev = resolve_device(device)
     return LinearClassifier.from_pretrained(task, device=dev)
 
+def load_avex_classifier_dict(device : str = "auto") -> Dict[str, Any]:
+    """Load the pretrained `taiprimates.classification.LinearClassifier` for both task, returning a dictionary {"species", "calltype"}."""
+    dev = resolve_device(device)
+    return {
+        "species" : load_avex_classifier("species", device = dev),
+        "calltype": load_avex_classifier("calltype", device = dev),
+    }
+
+
+def _split_waveform_batch(wav: WaveformLike) -> List[WaveformLike]:
+    """Split a 1D `(T,)`, 2D `(N, T)`, or 3D `(N, C, T)` waveform into per-clip items."""
+    if wav.ndim == 1:
+        return [wav]
+    if wav.ndim in (2, 3):
+        return [wav[i] for i in range(wav.shape[0])] # list of (T, ) or (C, T)
+    raise ValueError(f"Unsupported waveform shape {tuple(wav.shape)}; expected 1D, 2D, or 3D.")
+
+
+def _resolve_audio_items(
+    audio: AudioBatch,
+    sr: Optional[SampleRateArg] = None,
+) -> List[Tuple[AudioSource, Optional[int]]]:
+    """Unpack any `AudioBatch` variant into per-clip `(AudioSource, item_sr)` pairs."""
+    resolved_sr: Optional[SampleRateArg] = sr
+    if is_audio_tuple(audio):  # (wav_or_batch, sr)
+        batch_wav, tuple_sr = audio[0], int(audio[1])  # type: ignore[index]
+        if resolved_sr is None:
+            resolved_sr = tuple_sr
+        items: Sequence[AudioSource] = _split_waveform_batch(batch_wav)
+    elif isinstance(audio, (torch.Tensor, np.ndarray)):  # bare WaveformLike
+        items = _split_waveform_batch(audio)
+    elif isinstance(audio, (str, Path)):  # single PathLike
+        items = [audio]
+    else:  # Sequence[AudioSource]
+        items = list(audio)
+
+    if not items:
+        raise ValueError("`audio` batch must not be empty.")
+
+    sr_is_seq = isinstance(resolved_sr, Sequence) and not isinstance(resolved_sr, (str, bytes))
+    if sr_is_seq and len(resolved_sr) != len(items):  # type: ignore[arg-type]
+        raise ValueError(
+            f"Length of `sr` ({len(resolved_sr)}) must match number of audio clips ({len(items)})."  # type: ignore[arg-type]
+        )
+
+    resolved: List[Tuple[AudioSource, Optional[int]]] = []
+    for idx, item in enumerate(items):
+        if isinstance(item, (str, Path)) or is_audio_tuple(item):
+            item_sr: Optional[int] = None
+        else:
+            item_sr = (
+                int(resolved_sr[idx])  # type: ignore[index]
+                if sr_is_seq
+                else (int(resolved_sr) if resolved_sr is not None else None)  # type: ignore[arg-type]
+            )
+        resolved.append((item, item_sr))
+    return resolved
+
+
+def _normalize_audio_batch(
+    audio: AudioBatch,
+    sr: Optional[SampleRateArg] = None,
+) -> List[Tuple[torch.Tensor, int]]:
+    """Convert any `AudioBatch` into a list of mono CPU `(wav, sr)` `AudioTuple`s at native `sr`."""
+    clips: List[Tuple[torch.Tensor, int]] = []
+    for item, item_sr in _resolve_audio_items(audio, sr=sr):
+        raw = item[0] if is_audio_tuple(item) else item  # type: ignore[index]
+        if isinstance(raw, (torch.Tensor, np.ndarray)) and raw.ndim == 3 and raw.shape[0] != 1:
+            raise ValueError(
+                f"Expected a single clip inside sequence, got batched 3D waveform of shape {tuple(raw.shape)}."
+            )
+        wav, clip_sr = load_audio(item, sr=item_sr, target_channels=1, ndim=2, device="cpu")
+        clips.append((wav.detach(), clip_sr))
+    return clips
+
 
 def _to_mono_16k_np(item: AudioSource, sr: Optional[int] = None) -> np.ndarray:
     """Convert a `.wav` path, `AudioTuple`, `torch.Tensor`, or `np.ndarray` to 1D 16 kHz array."""
+    raw = item[0] if is_audio_tuple(item) else item  # type: ignore[index]
+    if isinstance(raw, (torch.Tensor, np.ndarray)) and raw.ndim == 3 and raw.shape[0] != 1:
+        raise ValueError(
+            f"Expected a single clip inside sequence, got batched 3D waveform of shape {tuple(raw.shape)}."
+        )
     wav, _ = load_audio(item, sr=sr, target_sr=AVEX_SR, target_channels=1, ndim=1, device="cpu")
     return wav.detach().numpy()  # (T,)
 
@@ -49,57 +128,58 @@ def prepare_audio_for_avex(
     audio: AudioBatch,
     sr: Optional[SampleRateArg] = None,
 ) -> List[np.ndarray]:
-    """Normalize a batch of waveforms, `AudioTuple`s, or file paths into 1D 16 kHz arrays for AVEX.
+    """Normalize audio input(s) into 1D 16 kHz float32 NumPy arrays for AVEX.
+
+    Handles every variant of `AudioBatch`:
+    - Single `PathLike` (`str | Path`) or `Sequence[PathLike]`
+    - Single or batched `WaveformLike` (`(T,)`, `(N, T)`, or `(N, C, T)`) or `Sequence[WaveformLike]`
+    - Single or batched `AudioTuple` `(waveform_or_batch, sr)` or `Sequence[AudioTuple]`
+    - Any mixed `Sequence[AudioSource]`
 
     Args:
-        audio: A batched tensor `(N, T)` / `(N, C, T)`, an `AudioTuple` `(waveform_or_batch, sr)`,
-            or a sequence of `.wav` paths, `AudioTuple`s, `torch.Tensor`s, or `np.ndarray`s.
-        sr: Sample rate in Hz (single int for all items, sequence of ints per item, or
-            `None` when items are file paths or `AudioTuple`s).
+        audio: Single audio source or batch/sequence of audio sources (`AudioBatch`).
+        sr: Sample rate in Hz (single int for all bare waveforms, sequence of ints matching
+            `len(audio)`, or `None` when all items are file paths or `AudioTuple`s).
 
     Returns:
         list[np.ndarray]: Mono 16 kHz float32 waveforms ready for `LinearClassifier`.
     """
-    resolved_sr: Optional[SampleRateArg] = sr
-    if is_audio_tuple(audio):
-        batch_wav, tuple_sr = audio[0], int(audio[1])  # type: ignore[index]
-        if resolved_sr is None:
-            resolved_sr = tuple_sr
-        if batch_wav.ndim == 1:
-            items: Sequence[AudioSource] = [batch_wav]
-        elif batch_wav.ndim in (2, 3):
-            items = [batch_wav[i] for i in range(batch_wav.shape[0])]
-        else:
-            raise ValueError(f"Unsupported batch waveform shape {tuple(batch_wav.shape)}")
-    elif isinstance(audio, (torch.Tensor, np.ndarray)):
-        if audio.ndim == 1:
-            items = [audio]
-        elif audio.ndim in (2, 3):
-            items = [audio[i] for i in range(audio.shape[0])]
-        else:
-            raise ValueError(f"Unsupported batch tensor shape {tuple(audio.shape)}")
-    elif isinstance(audio, (str, Path)):
-        items = [audio]
-    else:
-        items = list(audio)
-
-    wavs_16k: List[np.ndarray] = []
-    for idx, item in enumerate(items):
-        if is_audio_tuple(item):
-            item_sr: Optional[int] = None
-        else:
-            item_sr = resolved_sr[idx] if isinstance(resolved_sr, Sequence) else resolved_sr
-        wavs_16k.append(_to_mono_16k_np(item, sr=item_sr))
-    return wavs_16k
+    return [
+        _to_mono_16k_np(item, sr=item_sr)
+        for item, item_sr in _resolve_audio_items(audio, sr=sr)
+    ]
 
 
-def _encode_labels(labels: Sequence[LabelItem], label_names: Sequence[str]) -> np.ndarray:
-    """Convert a sequence of integer indices or string class names into an integer array."""
+def _encode_labels(
+    labels: Union[LabelItem, Sequence[LabelItem]],
+    label_names: Sequence[str],
+) -> np.ndarray:
+    """Convert a label or sequence of integer indices / string class names into an integer array."""
+    seq: Sequence[LabelItem] = [labels] if isinstance(labels, (int, np.integer, str)) else labels
     encoded = [
         int(lbl) if isinstance(lbl, (int, np.integer)) else label_names.index(str(lbl))
-        for lbl in labels
+        for lbl in seq
     ]
     return np.array(encoded, dtype=int)
+
+def _predict_from_inputs(
+    inputs: Any,
+    task: str,
+    classifier: Any,
+    *,
+    sr: Optional[int] = None,
+) -> Tuple[np.ndarray, np.ndarray, List[str]]:
+    """Run `classifier.predict_proba` on prepared 16 kHz waveforms or AVEX embeddings."""
+    label_names = get_label_names(task)
+    probs = classifier.predict_proba(inputs, sr=sr)  # probabilities (N, n_classes)
+
+    clf_classes = list(classifier.classes_)
+    col_order = [clf_classes.index(c) for c in label_names]
+    probs = probs[:, col_order]  # reorder according to label_names (N, n_classes)
+
+    y_pred = probs.argmax(axis=1)  # predicted class indices (N,)
+    pred_names = [label_names[int(i)] for i in y_pred]  # predicted labels (N,)
+    return probs, y_pred, pred_names
 
 
 def classify_avex(
@@ -109,11 +189,11 @@ def classify_avex(
     classifier: Optional[Any] = None,
     device: str = "auto",
 ) -> Tuple[np.ndarray, np.ndarray, List[str]]:
-    """Classify audio clips with the pretrained AVEX `LinearClassifier`.
+    """Classify audio clip(s) with the pretrained AVEX `LinearClassifier`.
 
     Args:
-        audio: Batched tensor `(N, C, T)` / `(N, T)`, `AudioTuple`, or sequence of
-            `.wav` paths / `AudioTuple`s / waveforms.
+        audio: Single `.wav` path, `WaveformLike`, `AudioTuple`, or a sequence of any
+            `AudioSource` (`AudioBatch`).
         sr: Sample rate(s) of bare waveforms (`None` if `audio` uses file paths or `AudioTuple`s).
         task: `"species"` or `"calltype"`.
         classifier: Optional preloaded `LinearClassifier` (loaded automatically if `None`).
@@ -123,25 +203,123 @@ def classify_avex(
         tuple[np.ndarray, np.ndarray, list[str]]: `(probs, y_pred, pred_names)` where `probs`
             has shape `(N, n_classes)` aligned to `get_label_names(task)`.
     """
-    label_names = get_label_names(task)
+    get_label_names(task)
     if classifier is None:
         classifier = load_avex_classifier(task=task, device=device)
 
-    wavs_16k = prepare_audio_for_avex(audio, sr=sr) # mono cahnnel (N, T)
-    probs = classifier.predict_proba(wavs_16k, sr=AVEX_SR) # table of probaiblities (N, N_classes)
+    wavs_16k = prepare_audio_for_avex(audio, sr=sr)  # list of N mono 16 kHz arrays (T_i,)
+    return _predict_from_inputs(wavs_16k, task=task, classifier=classifier, sr=AVEX_SR)
 
-    clf_classes = list(classifier.classes_)
-    col_order = [clf_classes.index(c) for c in label_names]
-    probs = probs[:, col_order] # reorder according to label_names (N, N_classes)
 
-    y_pred = probs.argmax(axis=1) # predicted class (N, )
-    pred_names = [label_names[int(i)] for i in y_pred] # predicted label (N, )
-    return probs, y_pred, pred_names
+def paired_avex(
+    audio: AudioBatch,
+    sr: Optional[SampleRateArg] = None,
+    classifiers: Optional[Dict[str, Any]] = None,
+    device: str = "auto",
+) -> Dict[str, Tuple[np.ndarray, np.ndarray, List[str]]]:
+    """Run both `"species"` and `"calltype"` AVEX classifiers on the same audio batch.
+
+    Computes the AVEX BEATs embeddings once and shares them across both linear heads to
+    avoid running the audio encoder twice.
+
+    Args:
+        audio: Single `.wav` path, `WaveformLike`, `AudioTuple`, or a sequence of any
+            `AudioSource` (`AudioBatch`).
+        sr: Sample rate(s) of bare waveforms (`None` if `audio` uses file paths or `AudioTuple`s).
+        classifiers: Optional mapping `{"species": clf_sp, "calltype": clf_ct}` of preloaded
+            `LinearClassifier` instances (any missing head is loaded automatically).
+        device: Torch device used if any classifier must be loaded.
+
+    Returns:
+        dict[str, tuple[np.ndarray, np.ndarray, list[str]]]: Mapping with keys `"species"` and
+            `"calltype"`, each holding `(probs, y_pred, pred_names)` aligned to
+            `get_label_names(task)`.
+    """
+    wavs_16k = prepare_audio_for_avex(audio, sr=sr)
+
+    tasks = ("species", "calltype")
+    loaded: Dict[str, Any] = {
+        task: (
+            classifiers[task]
+            if classifiers is not None and classifiers.get(task) is not None
+            else load_avex_classifier(task=task, device=device)
+        )
+        for task in tasks
+    }
+
+    first_clf = loaded[tasks[0]]
+    # Speed up by computing the AVEX embedding only once using embed and path them boht in the class heads
+    if hasattr(first_clf, "embed"):
+        inputs: Any = first_clf.embed(wavs_16k, sr=AVEX_SR)  # (N, 768) computed once
+        pred_sr: Optional[int] = None
+    else:
+        inputs = wavs_16k
+        pred_sr = AVEX_SR
+
+    return {
+        task: _predict_from_inputs(inputs, task=task, classifier=loaded[task], sr=pred_sr)
+        for task in tasks
+    }
+
+def paired_avex_dict(
+    audio: AudioBatch,
+    sr: Optional[SampleRateArg] = None,
+    classifiers: Optional[Dict[str, Any]] = None,
+    device: str = "auto",
+    with_audio: bool = True,
+) -> List[Dict[str, Any]]:
+    """Run joint `"species"` + `"calltype"` AVEX classification and return per-clip records.
+
+    When `with_audio=True`, normalizes every `AudioBatch` variant (single/list of paths, bare
+    waveforms, or single/batched `AudioTuple`s) once so each returned dict stores a `(wav, sr)`
+    `AudioTuple` at native sample rate under `"audio"`. When `with_audio=False`, skips retaining
+    native waveforms in memory and omits the `"audio"` key.
+
+    Args:
+        audio: Single audio source or batch/sequence of audio sources (`AudioBatch`).
+        sr: Sample rate(s) of bare waveforms (`None` for file paths or `AudioTuple`s).
+        classifiers: Optional mapping `{"species": clf_sp, "calltype": clf_ct}`.
+        device: Torch device used if any classifier must be loaded.
+        with_audio: If `True` (default), includes each clip's `(wav, sr)` `AudioTuple` under
+            `"audio"`. Set to `False` to omit `"audio"` and avoid holding waveforms in memory.
+
+    Returns:
+        list[dict[str, Any]]: One dict per clip containing `"class"` (`(species_name, call_name)`),
+            `"species"`, `"call"`, and (when `with_audio=True`) `"audio"` (`(wav, sr)` `AudioTuple`).
+    """
+    if with_audio:
+        audio_clips: Optional[List[Tuple[torch.Tensor, int]]] = _normalize_audio_batch(audio, sr=sr)
+        pair_res = paired_avex(audio=audio_clips, classifiers=classifiers, device=device)
+    else:
+        audio_clips = None
+        pair_res = paired_avex(audio=audio, sr=sr, classifiers=classifiers, device=device)
+
+    return [
+        {
+            **({"audio": audio_clips[idx]} if audio_clips is not None else {}),
+            "class": (species[2], call[2]),
+            "species": {
+                "probabilities": species[0],
+                "y_pred": int(species[1]),
+                "pred_names": species[2],
+            },
+            "call": {
+                "probabilities": call[0],
+                "y_pred": int(call[1]),
+                "pred_names": call[2],
+            },
+        }
+        for idx, (species, call) in enumerate(
+            zip(zip(*pair_res["species"]), zip(*pair_res["calltype"]))
+        )
+    ]
+
+
 
 
 def evaluate_classification(
     audio: AudioBatch,
-    labels: Sequence[LabelItem],
+    labels: Union[LabelItem, Sequence[LabelItem]],
     sr: Optional[SampleRateArg] = None,
     task: str = "species",
     classifier: Optional[Any] = None,
@@ -153,9 +331,8 @@ def evaluate_classification(
     the target `(species / call_type)` conditioning labels.
 
     Args:
-        audio: Generated or real clips (batched tensor, `AudioTuple`, or sequence of
-            paths / `AudioTuple`s / waveforms).
-        labels: Ground-truth or target class labels (indices or string names).
+        audio: Generated or real clip(s) (`AudioBatch`: path, waveform, `AudioTuple`, or sequence).
+        labels: Ground-truth or target class label(s) (indices or string names).
         sr: Sample rate(s) for bare waveforms (`None` for file paths or `AudioTuple`s).
         task: `"species"` or `"calltype"`.
         classifier: Optional preloaded `LinearClassifier`.
@@ -172,6 +349,10 @@ def evaluate_classification(
     probs, y_pred, _ = classify_avex(
         audio=audio, sr=sr, task=task, classifier=classifier, device=device
     )
+    if len(y_true) != len(y_pred):
+        raise ValueError(
+            f"Number of labels ({len(y_true)}) must match number of audio clips ({len(y_pred)})."
+        )
 
     metrics = per_class_metrics(y_true, y_pred, n_classes)
     accuracy = float((y_pred == y_true).mean())
@@ -195,7 +376,7 @@ def evaluate_classification(
 def evaluate_paired_classification(
     ref_audio: AudioBatch,
     est_audio: AudioBatch,
-    labels: Sequence[LabelItem],
+    labels: Union[LabelItem, Sequence[LabelItem]],
     ref_sr: Optional[SampleRateArg] = None,
     est_sr: Optional[SampleRateArg] = None,
     task: str = "species",

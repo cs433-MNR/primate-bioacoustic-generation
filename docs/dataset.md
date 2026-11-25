@@ -218,7 +218,7 @@ Encodes the `.wav` clips in `clips_dir/index.csv` with a frozen neural audio cod
 | `subfolder` | `--subfolder` | `oobleck` | Subfolder within `model_id` (e.g. `"vae"`) |
 
 ### Output `.pt` Cache Schema
-`weights_only=True`-compatible dict containing:
+`weights_only=True` compatible dict containing:
 - **Metadata:** `codec`, `codec_sr`, `codec_stride`, `max_frames`, `split_names` (`["train", "val", "test"]`)
 - **Tensors:** `latents (N, T_lat, D_lat)`, `masks (N, T_lat)`, `species (N,)`, `call_types (N,)`, `splits (N,)` (`0=train, 1=val, 2=test`), `mean (D_lat,)`, `std (D_lat,)`
 
