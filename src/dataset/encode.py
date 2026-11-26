@@ -39,6 +39,9 @@ from utils.audio import load_audio
 from utils.types import ConfigSource, PathLike
 from utils.utils import load_config_section, pick_config, resolve_device
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_LATENTS_DIR = _PROJECT_ROOT / "data" / "latents"
+
 _CLI_FLAGS = {
     "--config",
     "--codec",
@@ -240,8 +243,9 @@ def encode_dataset(
         codec (str | None): Codec identifier (`"encodec"`, `"dac"`, or `"oobleck"`).
         clips_dir (str | Path | None): Directory containing `index.csv` and `.wav` clips.
         cache (str | Path | None): Destination `.pt` cache file path. If omitted, defaults to
-            `out/latents_{codec}.pt` (or `out/latents_{codec}_subset{max_items}.pt` when
-            `max_items` is set).
+            `<repo_root>/data/latents/latents_{codec}.pt` (or
+            `<repo_root>/data/latents/latents_{codec}_subset{max_items}.pt` when `max_items`
+            is set).
         max_sec (float | None): Maximum clip duration in seconds (crop/pad). Defaults to 3.0.
         max_items (int | None): If positive, encode a stratified subset of at most `max_items`
             clips (useful for quick smoke tests). `None` encodes the full dataset.
@@ -256,6 +260,8 @@ def encode_dataset(
         codec_kwargs (dict | None): Extra loader kwargs passed to `load_codec` (e.g.
             `bandwidth=6.0`, `model_type="24khz"`, `model_id=...`).
         **extra_codec_kwargs: Additional loader kwargs merged into `codec_kwargs`.
+        delimiter (str | None): Delimiter used to split the `index.csv` file. Defaults to
+            `","`.
 
     Returns:
         Path: Path to the saved `.pt` latent cache file.
@@ -267,7 +273,7 @@ def encode_dataset(
 
     resolved_codec = str(pick_config(codec, data_cfg, "codec", "encodec"))
     resolved_clips_dir = Path(
-        pick_config(clips_dir, data_cfg, "clips_dir", "data/clips_denoised_075")
+        pick_config(clips_dir, data_cfg, "clips_dir", "data/clips_mixit")
     )
     resolved_max_sec = float(pick_config(max_sec, data_cfg, "max_sec", 3.0))
     resolved_max_items = pick_config(max_items, data_cfg, "max_items", None)
@@ -288,9 +294,9 @@ def encode_dataset(
     if resolved_cache_raw is not None:
         cache_path = Path(resolved_cache_raw)
     elif resolved_max_items is not None:
-        cache_path = Path(f"out/latents_{resolved_codec}_subset{resolved_max_items}.pt")
+        cache_path = _DEFAULT_LATENTS_DIR / f"latents_{resolved_codec}_subset{resolved_max_items}.pt"
     else:
-        cache_path = Path(f"out/latents_{resolved_codec}.pt")
+        cache_path = _DEFAULT_LATENTS_DIR / f"latents_{resolved_codec}.pt"
 
     merged_codec_kwargs: Dict[str, Any] = {}
     if isinstance(data_cfg.get("codec_kwargs"), dict):
@@ -454,7 +460,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs" / "encoding")
+_CONFIG_DIR = str(_PROJECT_ROOT / "configs" / "encoding")
 
 
 @hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="encodec")

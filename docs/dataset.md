@@ -197,7 +197,7 @@ Encodes the `.wav` clips in `clips_dir/index.csv` with a frozen neural audio cod
 | `codec` | `--codec` | `str` | `"encodec"` | Codec identifier: `"encodec"`, `"dac"`, or `"oobleck"` |
 | `clips_dir` | `--clips_dir` | `PathLike` | `data/clips_denoised_075` | Directory containing `index.csv` and `<Species>/*.wav` clips |
 | `delimiter` | `--delimiter` | `str \| None` | `None` (`";"` in YAML) | CSV delimiter for `index.csv` (`None` auto-detects `";"` vs `","`) |
-| `cache` | `--cache` | `PathLike \| None` | `out/latents_{codec}.pt` (`data/latents/...` in YAML) | Destination `.pt` cache file path |
+| `cache` | `--cache` | `PathLike \| None` | `<root>/data/latents/latents_{codec}.pt` (`_subset{max_items}.pt` if `max_items` set) | Destination `.pt` cache file path |
 | `max_sec` | `--max_sec` | `float` | `3.0` | Maximum clip duration in seconds (crop/zero-pad) |
 | `max_items` | `--max_items` / `--subset` | `int \| None` | `None` | If positive, encode a stratified subset of `N` clips preserving split proportions |
 | `device` | `--device` | `str` | `"auto"` | Torch device (`"auto"`, `"cuda"`, `"mps"`, or `"cpu"`) |
