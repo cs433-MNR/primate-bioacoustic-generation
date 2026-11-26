@@ -1,13 +1,14 @@
-# Dataset Pipeline Commands (`src/dataset/`)
+# Dataset Pipeline Reference (`src/dataset/`)
 
-Command reference for the four runnable dataset preparation scripts in `src/dataset/` (for Python API details of helper modules like `latent_dataset.py` or `prep_utils.py`, see `docs/api/dataset.html`).
+Command and parameter reference for the dataset pipeline in `src/dataset/`. For a short package overview see [`src/dataset/README.md`](../src/dataset/README.md); for generated Python API docs see `docs/api/dataset.html`.
 
-| Command | Script | Config |
+| Stage / Command | Module | Config |
 |---|---|---|
 | `uv run primate-extract` | `src/dataset/extract_denoise.py` | `configs/dataset/extract_denoise.yaml` |
 | `uv run primate-mixit` | `src/dataset/extract_mixit.py` | `configs/dataset/extract_mixit.yaml` |
 | `uv run python src/dataset/split.py` | `src/dataset/split.py` | *(CLI flags only)* |
 | `uv run python src/dataset/encode.py` | `src/dataset/encode.py` | `configs/encoding/{encodec,dac,oobleck,test_subset}.yaml` |
+| *(Python API)* | `src/dataset/latent_dataset.py` | *(consumed by `dit.trainer`)* |
 
 ---
 
@@ -238,4 +239,41 @@ uv run python src/dataset/encode.py --codec encodec --clips_dir data/clips_denoi
 from dataset import encode_dataset
 
 cache_path = encode_dataset("configs/encoding/encodec.yaml")
+```
+
+---
+
+## 5. Latent Dataset & Rare-Class DataLoaders (`src/dataset/latent_dataset.py`)
+
+Loads split-aware `.pt` caches produced by `encode.py` into PyTorch `Dataset` / `DataLoader` objects using the stored training-split `mean` and `std` (preventing validation/test leakage). Supports rare `(species, call_type)` pair exclusion and **tempered power-law sampling with a cap** (`weight = 1 / (max(count, min_count) ** alpha)`) to prevent memorizing ultra-rare pairs.
+
+### `CachedLatentDataset` Arguments
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `cache_path` | `PathLike` | *(required)* | Path to the `.pt` cache created by `dataset.encode` |
+| `split` | `str \| None` | `None` | Optional split filter (`"train"`, `"val"`, or `"test"`; `None` loads all clips) |
+| `min_pair_count` | `int` | `0` | Exclude `(species, call_type)` pairs with fewer than `min_pair_count` **total** clips in the full cache (applied *before* `split` so `train`/`val`/`test` share the exact same active pairs; excluded IDs are stored in `dataset.excluded_pairs`) |
+
+### `make_balanced_loader` & `make_eval_loader` Arguments
+| Parameter | Function | Type | Default | Description |
+|---|---|---|---|---|
+| `dataset` | Both | `CachedLatentDataset` | *(required)* | Dataset instance to wrap |
+| `batch_size` | Both | `int` | *(required)* | Batch size |
+| `num_workers` | Both | `int` | `2` | DataLoader worker processes |
+| `pin_memory` | Both | `bool` | `True` | Pin CPU memory for faster GPU transfer |
+| `min_count` | `make_balanced_loader` | `int` | `10` | Soft floor in `max(count, min_count)` capping the oversampling weight of small kept pairs (`>= 1`) |
+| `alpha` | `make_balanced_loader` | `float` | `0.5` | Power-law tempering exponent (`0.0` = natural, `0.5` = square-root, `1.0` with `min_count=1` = full `1 / count` class balance) |
+| `exclude_below` | `make_balanced_loader` | `int` | `0` | Sampler-only hard cutoff (`weight = 0.0`) skipping pairs with fewer than `exclude_below` clips in `dataset` (`0` keeps all) |
+
+### Usage
+```python
+from dataset import CachedLatentDataset, make_balanced_loader, make_eval_loader
+
+# Consistent rare-pair filtering across train/val/test
+train_ds = CachedLatentDataset("data/latents/latents_encodec.pt", split="train", min_pair_count=15)
+val_ds   = CachedLatentDataset("data/latents/latents_encodec.pt", split="val",   min_pair_count=15)
+
+# Tempered power-law sampling with oversampling cap (or add exclude_below=5 for sampler-only holdout)
+train_loader = make_balanced_loader(train_ds, batch_size=32, alpha=0.5, min_count=10)
+val_loader   = make_eval_loader(val_ds, batch_size=32)  # sequential, non-resampled
 ```

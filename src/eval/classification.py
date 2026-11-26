@@ -373,8 +373,50 @@ def evaluate_classification(
     }
 
 
+def _summarize_paired_from_preds(
+    ref_probs: np.ndarray,
+    ref_pred: np.ndarray,
+    est_probs: np.ndarray,
+    est_pred: np.ndarray,
+    y_true: np.ndarray,
+    label_names: Sequence[str],
+    *,
+    drop_zero_support: bool = False,
+) -> Dict[str, Any]:
+    """Compute paired classification summary metrics from aligned predictions and probabilities."""
+    n_classes = len(label_names)
+    ref_metrics = per_class_metrics(y_true, ref_pred, n_classes)
+    est_metrics = per_class_metrics(y_true, est_pred, n_classes)
+
+    raw_acc = float((ref_pred == y_true).mean())
+    recon_acc = float((est_pred == y_true).mean())
+    raw_macro_f1 = float(np.mean([m["f1"] for m in ref_metrics.values() if m["support"] > 0]))
+    recon_macro_f1 = float(np.mean([m["f1"] for m in est_metrics.values() if m["support"] > 0]))
+    agreement = float((ref_pred == est_pred).mean())
+
+    idx = np.arange(len(y_true))
+    mean_prob_drop = float(np.mean(ref_probs[idx, y_true] - est_probs[idx, y_true]))
+    per_class = {
+        label_names[i]: est_metrics[i]
+        for i in range(n_classes)
+        if not drop_zero_support or est_metrics[i]["support"] > 0
+    }
+
+    return {
+        "n_clips": len(y_true),
+        "raw_acc": raw_acc,
+        "recon_acc": recon_acc,
+        "acc_drop": raw_acc - recon_acc,
+        "agreement": agreement,
+        "mean_prob_drop": mean_prob_drop,
+        "raw_macro_f1": raw_macro_f1,
+        "recon_macro_f1": recon_macro_f1,
+        "per_class": per_class,
+    }
+
+
 def evaluate_paired_classification(
-    ref_audio: AudioBatch,
+    ref_audio: Optional[AudioBatch],
     est_audio: AudioBatch,
     labels: Union[LabelItem, Sequence[LabelItem]],
     ref_sr: Optional[SampleRateArg] = None,
@@ -382,50 +424,166 @@ def evaluate_paired_classification(
     task: str = "species",
     classifier: Optional[Any] = None,
     device: str = "auto",
+    ref_preds: Optional[Tuple[np.ndarray, np.ndarray, List[str]]] = None,
 ) -> Dict[str, Any]:
     """Compare AVEX classification between reference and reconstructed/edited audio pairs.
 
     Used by `codec.codec_eval` (raw vs. codec-reconstructed) and suitable for editing /
-    attribute-transfer evaluation.
+    attribute-transfer evaluation. Pass precomputed `ref_preds` (from `classify_avex`) to
+    avoid re-running AVEX on the same reference clips when benchmarking multiple codecs.
+
+    Args:
+        ref_audio: Reference audio batch (`None` allowed when `ref_preds` is provided).
+        est_audio: Reconstructed or edited audio batch.
+        labels: Ground-truth class label(s) (indices or string names).
+        ref_sr: Sample rate(s) for bare reference waveforms.
+        est_sr: Sample rate(s) for bare reconstructed waveforms.
+        task: `"species"` or `"calltype"`.
+        classifier: Optional preloaded `LinearClassifier`.
+        device: Torch device used if `classifier` must be loaded.
+        ref_preds: Optional cached `(probs, y_pred, pred_names)` tuple from `classify_avex`
+            on the reference clips.
 
     Returns:
         dict: Contains `n_clips`, `raw_acc`, `recon_acc`, `acc_drop`, `agreement`,
             `mean_prob_drop`, `raw_macro_f1`, `recon_macro_f1`, and `per_class`.
     """
+    label_names = get_label_names(task)
+    y_true = _encode_labels(labels, label_names)
+
     if classifier is None:
         classifier = load_avex_classifier(task=task, device=device)
 
-    ref_res = evaluate_classification(
-        audio=ref_audio, labels=labels, sr=ref_sr, task=task, classifier=classifier
-    )
-    est_res = evaluate_classification(
-        audio=est_audio, labels=labels, sr=est_sr, task=task, classifier=classifier
+    if ref_preds is not None:
+        ref_probs, ref_pred, _ = ref_preds
+    else:
+        if ref_audio is None:
+            raise ValueError("Either `ref_audio` or `ref_preds` must be provided.")
+        ref_probs, ref_pred, _ = classify_avex(
+            audio=ref_audio, sr=ref_sr, task=task, classifier=classifier, device=device
+        )
+
+    est_probs, est_pred, _ = classify_avex(
+        audio=est_audio, sr=est_sr, task=task, classifier=classifier, device=device
     )
 
-    y_true = ref_res["y_true"]
-    agreement = float((ref_res["y_pred"] == est_res["y_pred"]).mean())
-    ref_true_probs = ref_res["probs"][np.arange(len(y_true)), y_true]
-    est_true_probs = est_res["probs"][np.arange(len(y_true)), y_true]
-    mean_prob_drop = float(np.mean(ref_true_probs - est_true_probs))
+    if len(y_true) != len(ref_pred) or len(y_true) != len(est_pred):
+        raise ValueError(
+            f"Label count ({len(y_true)}) must match ref ({len(ref_pred)}) "
+            f"and est ({len(est_pred)}) audio clip counts."
+        )
+
+    return _summarize_paired_from_preds(
+        ref_probs=ref_probs,
+        ref_pred=ref_pred,
+        est_probs=est_probs,
+        est_pred=est_pred,
+        y_true=y_true,
+        label_names=label_names,
+    )
+
+
+def evaluate_joint_paired_classification(
+    ref_audio: Optional[AudioBatch],
+    est_audio: AudioBatch,
+    species_labels: Union[LabelItem, Sequence[LabelItem]],
+    calltype_labels: Union[LabelItem, Sequence[LabelItem]],
+    ref_sr: Optional[SampleRateArg] = None,
+    est_sr: Optional[SampleRateArg] = None,
+    classifiers: Optional[Dict[str, Any]] = None,
+    device: str = "auto",
+    ref_preds: Optional[Dict[str, Tuple[np.ndarray, np.ndarray, List[str]]]] = None,
+) -> Dict[str, Any]:
+    """Compare both singular (`species`, `calltype`) and joint `(species, calltype)` AVEX metrics.
+
+    Uses `paired_avex` so the AVEX BEATs backbone runs only once for `ref_audio` and once for
+    `est_audio` (or skips `ref_audio` entirely when cached `ref_preds` from `paired_avex` is
+    supplied), then reports three separate paired evaluation summaries:
+    - `"species"`: singular species preservation metrics
+    - `"calltype"`: singular call-type preservation metrics
+    - `"joint"`: joint `(species, call_type)` preservation metrics (correct iff both heads match;
+      joint probability `P(species) * P(call_type)`)
+
+    Returns:
+        dict: Contains `n_clips`, `species`, `calltype`, and `joint` metric dictionaries.
+    """
+    sp_names = get_label_names("species")
+    ct_names = get_label_names("calltype")
+    y_true_sp = _encode_labels(species_labels, sp_names)
+    y_true_ct = _encode_labels(calltype_labels, ct_names)
+    if len(y_true_sp) != len(y_true_ct):
+        raise ValueError(
+            f"Length of `species_labels` ({len(y_true_sp)}) must match "
+            f"`calltype_labels` ({len(y_true_ct)})."
+        )
+
+    loaded: Dict[str, Any] = {
+        t: (
+            classifiers[t]
+            if classifiers is not None and classifiers.get(t) is not None
+            else load_avex_classifier(task=t, device=device)
+        )
+        for t in ("species", "calltype")
+    }
+
+    if ref_preds is not None:
+        ref_pair = ref_preds
+    else:
+        if ref_audio is None:
+            raise ValueError("Either `ref_audio` or `ref_preds` must be provided.")
+        ref_pair = paired_avex(audio=ref_audio, sr=ref_sr, classifiers=loaded, device=device)
+    est_pair = paired_avex(audio=est_audio, sr=est_sr, classifiers=loaded, device=device)
+
+    ref_sp_probs, ref_sp_pred, _ = ref_pair["species"]
+    est_sp_probs, est_sp_pred, _ = est_pair["species"]
+    ref_ct_probs, ref_ct_pred, _ = ref_pair["calltype"]
+    est_ct_probs, est_ct_pred, _ = est_pair["calltype"]
+
+    if len(y_true_sp) != len(ref_sp_pred) or len(y_true_sp) != len(est_sp_pred):
+        raise ValueError(
+            f"Label count ({len(y_true_sp)}) must match ref ({len(ref_sp_pred)}) "
+            f"and est ({len(est_sp_pred)}) audio clip counts."
+        )
+
+    species_res = _summarize_paired_from_preds(
+        ref_sp_probs, ref_sp_pred, est_sp_probs, est_sp_pred, y_true_sp, sp_names
+    )
+    calltype_res = _summarize_paired_from_preds(
+        ref_ct_probs, ref_ct_pred, est_ct_probs, est_ct_pred, y_true_ct, ct_names
+    )
+
+    n_ct = len(ct_names)
+    joint_names = [f"{sp} / {ct}" for sp in sp_names for ct in ct_names]
+    y_true_joint = y_true_sp * n_ct + y_true_ct
+    ref_joint_pred = ref_sp_pred * n_ct + ref_ct_pred
+    est_joint_pred = est_sp_pred * n_ct + est_ct_pred
+    ref_joint_probs = (ref_sp_probs[:, :, None] * ref_ct_probs[:, None, :]).reshape(len(y_true_sp), -1)
+    est_joint_probs = (est_sp_probs[:, :, None] * est_ct_probs[:, None, :]).reshape(len(y_true_sp), -1)
+
+    joint_res = _summarize_paired_from_preds(
+        ref_joint_probs,
+        ref_joint_pred,
+        est_joint_probs,
+        est_joint_pred,
+        y_true_joint,
+        joint_names,
+        drop_zero_support=True,
+    )
 
     return {
-        "n_clips": ref_res["n_clips"],
-        "raw_acc": ref_res["accuracy"],
-        "recon_acc": est_res["accuracy"],
-        "acc_drop": ref_res["accuracy"] - est_res["accuracy"],
-        "agreement": agreement,
-        "mean_prob_drop": mean_prob_drop,
-        "raw_macro_f1": ref_res["macro_f1"],
-        "recon_macro_f1": est_res["macro_f1"],
-        "per_class": est_res["per_class"],
+        "n_clips": len(y_true_sp),
+        "species": species_res,
+        "calltype": calltype_res,
+        "joint": joint_res,
     }
 
 
 def print_per_class_report(per_class: Dict[str, Dict[str, Any]], indent: str = "    ") -> None:
     """Pretty-print per-class precision, recall, and F1 scores."""
-    for cls_name, m in per_class.items():
-        if m["support"] > 0:
-            print(
-                f"{indent}{cls_name:12s} (n={m['support']:3d}): "
-                f"P={m['precision']:.3f}  R={m['recall']:.3f}  F1={m['f1']:.3f}"
-            )
+    active = [(name, m) for name, m in per_class.items() if m["support"] > 0]
+    col_w = max(12, max((len(name) for name, _ in active), default=12))
+    for cls_name, m in active:
+        print(
+            f"{indent}{cls_name:{col_w}s} (n={m['support']:3d}): "
+            f"P={m['precision']:.3f}  R={m['recall']:.3f}  F1={m['f1']:.3f}"
+        )
