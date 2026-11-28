@@ -21,7 +21,7 @@ Supports Hydra CLI (`configs/dataset/extract_mixit.yaml`), direct `argparse` CLI
 import argparse
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import hydra
 import numpy as np
@@ -65,6 +65,11 @@ _CLI_FLAGS = {
     "--no_splits",
     "--group_col",
     "--seed",
+    "--exclude_pairs",
+    "--min_groups_per_pair",
+    "--min_clips_per_pair",
+    "--split_restarts",
+    "--manifest_csv",
     "--device",
 }
 
@@ -77,16 +82,17 @@ def _fallback_denoise_clip(
     pad_s: float,
     max_clip_s: float,
     sr: int,
+    fade_s: float = 0.1,
     ctx_s: float = 2.0,
     prop_decrease: float = 0.75,
-) -> Optional[np.ndarray]:
+) -> Tuple[Optional[np.ndarray], bool]:
     """Spectral-gating fallback for rare/low-energy calls where MixIT suppresses the call."""
     file_sr, file_frames = get_audio_info(src_path)
     file_dur = file_frames / float(file_sr)
     ctx_start = max(0.0, begin - ctx_s)
     ctx_end = min(file_dur, end + ctx_s)
     if ctx_end <= ctx_start:
-        return None
+        return None, False
 
     ctx_mono, _ = load_audio(
         src_path,
@@ -105,10 +111,17 @@ def _fallback_denoise_clip(
 
     clip_start = max(0.0, begin - pad_s)
     clip_end = min(file_dur, end + pad_s)
-    clip_dur = min(clip_end - clip_start, max_clip_s)
+    uncapped_dur = clip_end - clip_start
+    was_truncated = max_clip_s > 0.0 and uncapped_dur > max_clip_s
+    clip_dur = min(uncapped_dur, max_clip_s) if max_clip_s > 0.0 else uncapped_dur
     trim_s = max(0, int((clip_start - ctx_start) * sr))
     trim_e = min(len(denoised), trim_s + int(clip_dur * sr))
-    return denoised[trim_s:trim_e] if trim_e > trim_s else None
+    if trim_e <= trim_s:
+        return None, False
+    clip = denoised[trim_s:trim_e]
+    if fade_s > 0.0 and clip.size > 0:
+        clip = apply_cosine_edge_fade(clip, sr, call_s - trim_s, call_e - trim_s, fade_sec=fade_s)
+    return clip, was_truncated
 
 
 def extract_and_separate_dataset(
@@ -139,12 +152,18 @@ def extract_and_separate_dataset(
     test_ratio: Optional[float] = None,
     group_col: Optional[str] = None,
     seed: Optional[int] = None,
+    exclude_pairs: Optional[Iterable[Sequence[str]]] = None,
+    min_groups_per_pair: Optional[int] = None,
+    min_clips_per_pair: Optional[int] = None,
+    split_restarts: Optional[int] = None,
+    manifest_csv: Optional[PathLike] = None,
     device: Optional[str] = None,
 ) -> Path:
     """Extract and separate individual primate calls using `taiprimates.separation.MixITSeparator`.
 
-    Produces a drop-in clip folder + `index.csv` (with `raw_file`-grouped splits) compatible
-    with `src/dataset/encode.py`, `CachedLatentDataset`, `codec_eval.py`, and `viewer.dataset`.
+    Produces a drop-in clip folder + `index.csv` (with `clip_id`, `raw_duration`, `duration`,
+    `keep_db`, `method`, and grouped/stratified splits) compatible with `src/dataset/encode.py`,
+    `CachedLatentDataset`, `codec_eval.py`, and `viewer.dataset`.
 
     Args:
         cfg: Optional Hydra `DictConfig` or path to a YAML config file.
@@ -162,7 +181,8 @@ def extract_and_separate_dataset(
         call_pad: Padding (seconds) kept before/after each call. Defaults to `0.2`.
         fade_sec: Cosine edge fade duration (seconds) outside `[call - 0.1s, call + 0.1s]`.
             Defaults to `0.1` (`0.0` disables fading).
-        max_dur: Maximum saved clip duration in seconds (aligned to `encode.py`). Defaults to `3.0`.
+        max_dur: Maximum saved clip duration in seconds (`<= 0` or `None` extracts uncapped).
+            Defaults to `10.0`.
         target_sr: Output sample rate in Hz (`22050` matches MixIT's native rate). Defaults to `22050`.
         peak_norm: Target peak amplitude (`0.9` recommended for codec encoding). Defaults to `0.9`.
         fallback_species: Species routed to spectral-gating fallback instead of MixIT (default
@@ -171,9 +191,20 @@ def extract_and_separate_dataset(
             Defaults to `-20.0`.
         fallback_prop_decrease: `prop_decrease` used when falling back to spectral gating. Defaults to `0.75`.
         create_splits: Automatically assign grouped & stratified `train`/`val`/`test` splits.
-        train_ratio / val_ratio / test_ratio: Target split proportions (default `0.70 / 0.15 / 0.15`).
-        group_col: Grouping column for splits (default `"raw_file"`).
+        train_ratio: Target train split fraction. Defaults to `0.70`.
+        val_ratio: Target validation split fraction. Defaults to `0.15`.
+        test_ratio: Target test split fraction. Defaults to `0.15`.
+        group_col: Grouping column for splits (e.g., `"source_file"` or `"raw_file"`).
+            Defaults to `"raw_file"`.
         seed: Random seed for reproducible splitting. Defaults to `42`.
+        exclude_pairs: Optional `(species, calltype)` pairs (or `"Species/CallType"` strings)
+            to mark `split="excluded"`.
+        min_groups_per_pair: Exclude pairs with fewer than this many distinct recording groups
+            (`0` disables). Defaults to `0`.
+        min_clips_per_pair: Exclude pairs with fewer than this many clips (`0` disables).
+            Defaults to `0`.
+        split_restarts: Number of multi-start restarts for the split solver. Defaults to `32`.
+        manifest_csv: Optional path to export a canonical split manifest CSV + SHA-256 sidecar.
         device: Torch device (`"auto"`, `"cuda"`, `"mps"`, or `"cpu"`).
 
     Returns:
@@ -210,7 +241,8 @@ def extract_and_separate_dataset(
 
     pad_s = float(pick_config(call_pad, cfg_dict, "call_pad", 0.2))
     fade_s = float(pick_config(fade_sec, cfg_dict, "fade_sec", 0.1))
-    max_clip_s = float(pick_config(max_dur, cfg_dict, "max_dur", 3.0))
+    max_clip_raw = pick_config(max_dur, cfg_dict, "max_dur", 10.0)
+    max_clip_s = float(max_clip_raw) if max_clip_raw is not None else 0.0
     sr = int(pick_config(target_sr, cfg_dict, "target_sr", 22050))
     peak = float(pick_config(peak_norm, cfg_dict, "peak_norm", 0.9))
 
@@ -228,6 +260,12 @@ def extract_and_separate_dataset(
     te_ratio = float(pick_config(test_ratio, cfg_dict, "test_ratio", 0.15))
     split_group_col = pick_config(group_col, cfg_dict, "group_col", "raw_file")
     split_seed = int(pick_config(seed, cfg_dict, "seed", 42))
+    excl_pairs = pick_config(exclude_pairs, cfg_dict, "exclude_pairs", None)
+    min_grp = int(pick_config(min_groups_per_pair, cfg_dict, "min_groups_per_pair", 0))
+    min_clp = int(pick_config(min_clips_per_pair, cfg_dict, "min_clips_per_pair", 0))
+    n_rest = int(pick_config(split_restarts, cfg_dict, "split_restarts", 32))
+    manifest_raw = pick_config(manifest_csv, cfg_dict, "manifest_csv", None)
+    manifest_path = Path(manifest_raw) if manifest_raw else None
     dev = resolve_device(str(device or cfg_device or "auto"))
 
     wav_index, by_file = scan_annotations(csv_path, wav_dir, delimiter=csv_delim)
@@ -242,6 +280,7 @@ def extract_and_separate_dataset(
     index_rows: List[Dict[str, Any]] = []
     skipped = 0
     n_fallback = 0
+    truncated = 0
 
     for fname in tqdm(sorted(by_file.keys()), desc="Separating (MixIT)"):
         annots = by_file[fname]
@@ -253,7 +292,8 @@ def extract_and_separate_dataset(
             end = ann["end"]
 
             stem = Path(fname).stem
-            rel_path = Path(sp) / f"{stem}_{idx:04d}.wav"
+            clip_id = f"{stem}_{idx:04d}"
+            rel_path = Path(sp) / f"{clip_id}.wav"
             dst_sep = sep_dir / rel_path
             dst_raw = (raw_dir / rel_path) if do_save_raw else None
 
@@ -261,15 +301,17 @@ def extract_and_separate_dataset(
                 method = "mixit"
                 keep_db = float("nan")
                 raw_clip: Optional[np.ndarray] = None
+                was_truncated = False
 
                 if sp in fb_species:
-                    clip = _fallback_denoise_clip(
+                    clip, was_truncated = _fallback_denoise_clip(
                         src_path,
                         begin,
                         end,
                         pad_s=pad_s,
                         max_clip_s=max_clip_s,
                         sr=sr,
+                        fade_s=fade_s,
                         prop_decrease=fb_prop_dec,
                     )
                     method = "fallback_noisereduce"
@@ -308,9 +350,11 @@ def extract_and_separate_dataset(
                     c1 = min(len(call_wav), int(round(rel_e * sr)))
                     s0 = max(0, int(round((rel_b - pad_s) * sr)))
                     s1 = min(len(call_wav), int(round((rel_e + pad_s) * sr)))
-                    max_samples = int(round(max_clip_s * sr))
-                    if s1 - s0 > max_samples:
-                        s1 = s0 + max_samples
+                    if max_clip_s > 0.0:
+                        max_samples = int(round(max_clip_s * sr))
+                        if s1 - s0 > max_samples:
+                            s1 = s0 + max_samples
+                            was_truncated = True
 
                     clip = call_wav[s0:s1]
                     if raw_full is not None:
@@ -325,13 +369,14 @@ def extract_and_separate_dataset(
                     too_quiet = clip.size == 0 or float(np.abs(clip).max()) < 1e-6
                     low_keep = min_kdb is not None and np.isfinite(keep_db) and keep_db < min_kdb
                     if too_quiet or low_keep:
-                        clip = _fallback_denoise_clip(
+                        clip, was_truncated = _fallback_denoise_clip(
                             src_path,
                             begin,
                             end,
                             pad_s=pad_s,
                             max_clip_s=max_clip_s,
                             sr=sr,
+                            fade_s=fade_s,
                             prop_decrease=fb_prop_dec,
                         )
                         method = "fallback_noisereduce"
@@ -353,7 +398,9 @@ def extract_and_separate_dataset(
                         file_sr, file_frames = get_audio_info(src_path)
                         file_dur = file_frames / float(file_sr)
                         r0 = max(0.0, begin - pad_s)
-                        r1 = min(file_dur, min(end + pad_s, r0 + max_clip_s))
+                        r1 = min(file_dur, end + pad_s)
+                        if max_clip_s > 0.0:
+                            r1 = min(r1, r0 + max_clip_s)
                         raw_t, _ = load_audio(
                             src_path,
                             target_sr=sr,
@@ -369,12 +416,16 @@ def extract_and_separate_dataset(
                         raw_rel_str = rel_path.as_posix()
 
                 saved_dur = len(clip_norm) / float(sr)
+                raw_dur = max(0.0, end - begin)
+                if was_truncated:
+                    truncated += 1
                 index_rows.append(
                     {
+                        "clip_id": clip_id,
                         "path": rel_path.as_posix(),
                         "path_raw": raw_rel_str,
                         "species": sp,
-                        "call_type": ann["call_type"],
+                        "calltype": ann["calltype"],
                         "source_file": ann["source_file"],
                         "raw_file": ann["raw_file"],
                         "date": ann["date"],
@@ -382,6 +433,7 @@ def extract_and_separate_dataset(
                         "zone": ann["zone"],
                         "begin": f"{begin:.6f}",
                         "end": f"{end:.6f}",
+                        "raw_duration": f"{raw_dur:.4f}",
                         "duration": f"{saved_dur:.4f}",
                         "keep_db": f"{keep_db:.2f}" if np.isfinite(keep_db) else "",
                         "method": method,
@@ -402,8 +454,15 @@ def extract_and_separate_dataset(
         test_ratio=te_ratio,
         group_col=split_group_col,
         seed=split_seed,
+        exclude_pairs=excl_pairs,
+        min_groups_per_pair=min_grp,
+        min_clips_per_pair=min_clp,
+        n_restarts=n_rest,
+        manifest_csv=manifest_path,
         raw_dir=raw_dir if do_save_raw else None,
         skipped=skipped,
+        truncated=truncated,
+        max_dur=max_clip_s if max_clip_s > 0.0 else None,
         label="MixIT extraction & separation",
     )
 
@@ -446,6 +505,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no_splits", action="store_true", help="Skip generating train/val/test splits")
     parser.add_argument("--group_col", type=str, default=None, help="Column to group splits by (default: raw_file)")
     parser.add_argument("--seed", type=int, default=None, help="Random seed for splitting")
+    parser.add_argument("--exclude_pairs", nargs="*", default=None, help="Optional 'Species/CallType' pairs to exclude")
+    parser.add_argument("--min_groups_per_pair", type=int, default=None, help="Exclude pairs with fewer than N recording groups")
+    parser.add_argument("--min_clips_per_pair", type=int, default=None, help="Exclude pairs with fewer than N clips")
+    parser.add_argument("--split_restarts", type=int, default=None, help="Multi-start restarts for split solver")
+    parser.add_argument("--manifest_csv", type=str, default=None, help="Optional path to export canonical split manifest")
     parser.add_argument("--device", type=str, default=None, help="Torch device (auto/cuda/mps/cpu)")
     return parser
 
@@ -491,6 +555,11 @@ def main() -> None:
             create_splits=splits_val,
             group_col=args.group_col,
             seed=args.seed,
+            exclude_pairs=args.exclude_pairs,
+            min_groups_per_pair=args.min_groups_per_pair,
+            min_clips_per_pair=args.min_clips_per_pair,
+            split_restarts=args.split_restarts,
+            manifest_csv=args.manifest_csv,
             device=args.device,
         )
     else:

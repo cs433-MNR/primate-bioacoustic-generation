@@ -63,7 +63,7 @@ Cuts each annotated call in `Annotations_VocalUnits.csv` out of `VocalSequences/
 | `seed` | `--seed` | `int` | `42` | Random seed for deterministic splitting |
 
 ### Output `index.csv` Columns
-`path`, `path_raw`, `species`, `call_type`, `source_file`, `raw_file`, `date`, `time`, `zone`, `begin`, `end`, `duration` (plus `split` when `create_splits=True`).
+`path`, `path_raw`, `species`, `calltype`, `source_file`, `raw_file`, `date`, `time`, `zone`, `begin`, `end`, `duration` (plus `split` when `create_splits=True`).
 
 ### Usage
 ```bash
@@ -149,7 +149,7 @@ index_path = extract_and_separate_dataset("configs/dataset/extract_mixit.yaml")
 
 ## 3. Assign Train / Val / Test Splits (`src/dataset/split.py`)
 
-Standalone CLI to assign or regenerate deterministic, recording-grouped, `(species, call_type)`-stratified `train` / `val` / `test` splits in an existing `index.csv` (already called automatically when `create_splits=True` in Sections 1–2).
+Standalone CLI to assign or regenerate deterministic, recording-grouped, `(species, calltype)`-stratified `train` / `val` / `test` splits in an existing `index.csv` (already called automatically when `create_splits=True` in Sections 1–2).
 
 ### Arguments Reference
 | Parameter | CLI Flag (`argparse`) | Type | Default | Description |
@@ -221,7 +221,7 @@ Encodes the `.wav` clips in `clips_dir/index.csv` with a frozen neural audio cod
 ### Output `.pt` Cache Schema
 `weights_only=True` compatible dict containing:
 - **Metadata:** `codec`, `codec_sr`, `codec_stride`, `max_frames`, `split_names` (`["train", "val", "test"]`)
-- **Tensors:** `latents (N, T_lat, D_lat)`, `masks (N, T_lat)`, `species (N,)`, `call_types (N,)`, `splits (N,)` (`0=train, 1=val, 2=test`), `mean (D_lat,)`, `std (D_lat,)`
+- **Tensors:** `latents (N, T_lat, D_lat)`, `masks (N, T_lat)`, `species (N,)`, `calltypes (N,)`, `splits (N,)` (`0=train, 1=val, 2=test`), `mean (D_lat,)`, `std (D_lat,)`
 
 ### Usage
 ```bash
@@ -245,14 +245,14 @@ cache_path = encode_dataset("configs/encoding/encodec.yaml")
 
 ## 5. Latent Dataset & Rare-Class DataLoaders (`src/dataset/latent_dataset.py`)
 
-Loads split-aware `.pt` caches produced by `encode.py` into PyTorch `Dataset` / `DataLoader` objects using the stored training-split `mean` and `std` (preventing validation/test leakage). Supports rare `(species, call_type)` pair exclusion and **tempered power-law sampling with a cap** (`weight = 1 / (max(count, min_count) ** alpha)`) to prevent memorizing ultra-rare pairs.
+Loads split-aware `.pt` caches produced by `encode.py` into PyTorch `Dataset` / `DataLoader` objects using the stored training-split `mean` and `std` (preventing validation/test leakage). Supports rare `(species, calltype)` pair exclusion and **tempered power-law sampling with a cap** (`weight = 1 / (max(count, min_count) ** alpha)`) to prevent memorizing ultra-rare pairs.
 
 ### `CachedLatentDataset` Arguments
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `cache_path` | `PathLike` | *(required)* | Path to the `.pt` cache created by `dataset.encode` |
 | `split` | `str \| None` | `None` | Optional split filter (`"train"`, `"val"`, or `"test"`; `None` loads all clips) |
-| `min_pair_count` | `int` | `0` | Exclude `(species, call_type)` pairs with fewer than `min_pair_count` **total** clips in the full cache (applied *before* `split` so `train`/`val`/`test` share the exact same active pairs; excluded IDs are stored in `dataset.excluded_pairs`) |
+| `min_pair_count` | `int` | `0` | Exclude `(species, calltype)` pairs with fewer than `min_pair_count` **total** clips in the full cache (applied *before* `split` so `train`/`val`/`test` share the exact same active pairs; excluded IDs are stored in `dataset.excluded_pairs`) |
 
 ### `make_balanced_loader` & `make_eval_loader` Arguments
 | Parameter | Function | Type | Default | Description |

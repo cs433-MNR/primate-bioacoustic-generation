@@ -18,7 +18,7 @@ class CachedLatentDataset(Dataset):
     Normalization uses the training-split `mean` and `std` stored in the `.pt` cache,
     preventing validation/test leakage even when loading `split="val"` or `split="test"`.
 
-    When `min_pair_count > 0`, rare `(species, call_type)` pairs whose total count across
+    When `min_pair_count > 0`, rare `(species, calltype)` pairs whose total count across
     the full cache is below `min_pair_count` are excluded *before* applying `split`, so
     `train`, `val`, and `test` always share the same active set of pairs.
 
@@ -26,7 +26,7 @@ class CachedLatentDataset(Dataset):
         cache_path (PathLike): Path to the `.pt` cache created by `dataset.encode`.
         split (str | None, optional): Optional split filter (`"train"`, `"val"`, or `"test"`).
             If `None`, loads all clips in the cache. Defaults to `None`.
-        min_pair_count (int, optional): Minimum total number of clips a `(species, call_type)`
+        min_pair_count (int, optional): Minimum total number of clips a `(species, calltype)`
             pair must have in the cache to be kept (`0` keeps all pairs). Defaults to `0`.
 
     Attributes:
@@ -38,12 +38,12 @@ class CachedLatentDataset(Dataset):
         std (torch.Tensor): Per-channel training latent std `(D_lat,)`.
         split (str | None): Active split filter.
         min_pair_count (int): Minimum total-cache count threshold applied per pair.
-        excluded_pairs (list[tuple[int, int]]): Sorted `(species_id, call_type_id)` pairs
+        excluded_pairs (list[tuple[int, int]]): Sorted `(species_id, calltype_id)` pairs
             removed by `min_pair_count`.
         latents (torch.Tensor): Normalized latents `(N, max_frames, D_lat)`.
         masks (torch.Tensor): Boolean valid-frame masks `(N, max_frames)`.
         species (torch.Tensor): Species class indices `(N,)`.
-        call_types (torch.Tensor): Call-type class indices `(N,)`.
+        calltypes (torch.Tensor): Calltype class indices `(N,)`.
         splits (torch.Tensor | None): Split IDs `(N,)` if present in the cache.
     """
 
@@ -64,6 +64,7 @@ class CachedLatentDataset(Dataset):
         self.codec_name = data["codec"]
         self.codec_sr = int(data["codec_sr"])
         self.codec_stride = int(data["codec_stride"])
+        self.codec_kwargs = dict(data.get("codec_kwargs", {}))
         self.max_frames = int(data["max_frames"])
         self.mean = data["mean"]
         self.std = data["std"]
@@ -73,14 +74,14 @@ class CachedLatentDataset(Dataset):
         latents = (data["latents"] - self.mean) / self.std # (N, max_frames, D_lat)
         masks = data["masks"]
         species = data["species"]
-        call_types = data["call_types"]
+        calltypes = data["calltypes"]
         splits = data.get("splits", None)
 
         keep = torch.ones(len(latents), dtype=torch.bool) # will act as a mask on the latents (N,)
 
         self.excluded_pairs: list[tuple[int, int]] = []
         if self.min_pair_count > 0:
-            all_pairs = list(zip(species.tolist(), call_types.tolist()))
+            all_pairs = list(zip(species.tolist(), calltypes.tolist()))
             total_counts = Counter(all_pairs)
             self.excluded_pairs = sorted(pair for pair, cnt in total_counts.items() if cnt < self.min_pair_count)
             pair_keep = torch.tensor([total_counts[p] >= self.min_pair_count for p in all_pairs], dtype=torch.bool,) # mask
@@ -97,14 +98,24 @@ class CachedLatentDataset(Dataset):
         self.latents = latents[keep]
         self.masks = masks[keep]
         self.species = species[keep]
-        self.call_types = call_types[keep]
+        self.calltypes = calltypes[keep]
         self.splits = splits[keep] if splits is not None else None
 
     def __len__(self) -> int:
         return len(self.latents)
 
     def __getitem__(self, index: int):
-        return self.latents[index], self.species[index], self.call_types[index], self.masks[index]
+        return self.latents[index], self.species[index], self.calltypes[index], self.masks[index]
+
+    def median_frames_for_pair(self, species_id: int, calltype_id: int) -> int:
+        """Return the median valid latent frame count for `(species_id, calltype_id)` in this dataset."""
+        pair_mask = (self.species == int(species_id)) & (self.calltypes == int(calltype_id))
+        if pair_mask.any():
+            lengths = self.masks[pair_mask].sum(dim=1)
+        else:
+            lengths = self.masks.sum(dim=1)
+        med = int(torch.median(lengths.float()).round().item())
+        return max(1, min(self.max_frames, med))
 
 
 def make_balanced_loader(
@@ -116,9 +127,9 @@ def make_balanced_loader(
     alpha: float = 0.5,
     exclude_below: int = 0,
 ) -> DataLoader:
-    """Build a training DataLoader with tempered power-law sampling over `(species, call_type)`.
+    """Build a training DataLoader with tempered power-law sampling over `(species, calltype)`.
 
-    Each clip from a `(species, call_type)` pair with count `c` receives sampling weight
+    Each clip from a `(species, calltype)` pair with count `c` receives sampling weight
     `1 / (max(c, min_count) ** alpha)`, preventing ultra-rare pairs from being oversampled
     to the point of exact memorization while still boosting mid/tail classes.
 
@@ -151,7 +162,7 @@ def make_balanced_loader(
     if exclude_below < 0:
         raise ValueError(f"`exclude_below` must be >= 0, got {exclude_below}.")
 
-    pairs = list(zip(dataset.species.tolist(), dataset.call_types.tolist()))
+    pairs = list(zip(dataset.species.tolist(), dataset.calltypes.tolist()))
     counts = Counter(pairs)
     weights = [0.0 if counts[p] < exclude_below else 1.0 / (max(counts[p], min_count) ** alpha) for p in pairs] # sample weight dataset with cap
     n_active = sum(1 for w in weights if w > 0.0) # check if there is at least one. 

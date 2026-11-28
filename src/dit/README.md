@@ -16,7 +16,7 @@ src/dit
 
 ## Architecture
 
-`SmallAudioDiT` takes a noisy latent sequence `x_t` of shape `(B, T, D_lat)` and predicts the velocity field `v_pred` of the same shape, conditioned on flow timestep `t`, `species`, and `call_type`:
+`SmallAudioDiT` takes a noisy latent sequence `x_t` of shape `(B, T, D_lat)` and predicts the velocity field `v_pred` of the same shape, conditioned on flow timestep `t`, `species`, and `calltype`:
 
 * **Global Conditioning**: The conditioning vector `cond` `(B, D)` is the sum of:
   * the continuous timeset `t` is encoded in `[0, 1]` via sinusoidal featrues and a 2-layer SiLU MLP (`TimestepEmbedder`). 

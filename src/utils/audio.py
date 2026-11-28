@@ -244,8 +244,13 @@ def apply_cosine_edge_fade(
     *,
     fade_sec: float = 0.1,
     core_pad_sec: float = 0.1,
+    fade_truncated_end: bool = True,
 ) -> np.ndarray:
     """Keep full gain inside `[call_start - core_pad, call_end + core_pad]`, then cosine-fade edges.
+
+    If the clip was capped at `max_dur` inside the call (`call_end >= len(wav)`) and
+    `fade_truncated_end=True`, applies a short trailing cosine fade-out so truncated clips
+    do not end with a hard step click.
 
     Prevents step discontinuities when `encode.py` zero-pads shorter clips up to `max_sec`.
     Adapted from `external/bio-acoustics-main/sound_isolation/make_sep_clips2.py`.
@@ -257,4 +262,9 @@ def apply_cosine_edge_fade(
     idx = np.arange(len(wav))
     dist = np.maximum(np.maximum((call_start - k) - idx, idx - (call_end + k)), 0)
     gain = np.where(dist >= f, 0.0, 0.5 * (1.0 + np.cos(np.pi * dist / f)))
+    if fade_truncated_end and call_end + k >= len(wav):
+        tail_f = min(f, max(1, len(wav) // 4))
+        tail_gain = 0.5 * (1.0 + np.cos(np.pi * np.linspace(0.0, 1.0, tail_f, endpoint=True)))
+        gain = gain.copy()
+        gain[-tail_f:] *= tail_gain
     return (wav * gain).astype(np.float32, copy=False)

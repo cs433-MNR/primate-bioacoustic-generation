@@ -69,7 +69,7 @@ uv run python src/codec/codec_eval.py \
 ```
 
 - `--task species` / `--task calltype`: single-task evaluation (balanced per class).
-- `--task both` (or `task=("species", "calltype")` in Python): evaluates both heads in a single AVEX encoder pass and reports singular `species`, singular `calltype`, and joint `(species, call_type)` metrics separately.
+- `--task both` (or `task=("species", "calltype")` in Python): evaluates both heads in a single AVEX encoder pass and reports singular `species`, singular `calltype`, and joint `(species, calltype)` metrics separately.
 - `--max_per_class 0`: evaluate every clip in the split; `--save_dir` exports up to `--max_save_per_class` (default `3`) reconstructed clips per class/pair for listening.
 
 ## Adding a New Codec

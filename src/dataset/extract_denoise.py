@@ -23,7 +23,7 @@ Supports three usage modes:
 import argparse
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import hydra
 import numpy as np
@@ -56,6 +56,11 @@ _CLI_FLAGS = {
     "--no_splits",
     "--group_col",
     "--seed",
+    "--exclude_pairs",
+    "--min_groups_per_pair",
+    "--min_clips_per_pair",
+    "--split_restarts",
+    "--manifest_csv",
 }
 
 
@@ -141,16 +146,23 @@ def extract_and_denoise_dataset(
     test_ratio: Optional[float] = None,
     group_col: Optional[str] = None,
     seed: Optional[int] = None,
+    exclude_pairs: Optional[Iterable[Sequence[str]]] = None,
+    min_groups_per_pair: Optional[int] = None,
+    min_clips_per_pair: Optional[int] = None,
+    split_restarts: Optional[int] = None,
+    manifest_csv: Optional[PathLike] = None,
 ) -> Path:
     """Extract individual annotated calls from `VocalSequences`, denoise, and write `index.csv`.
 
     Each call is extracted with `context_sec` seconds of surrounding audio for spectral-gating
-    noise estimation, trimmed to `[begin - call_pad, end + call_pad]` (capped at `max_dur`),
-    peak-normalized, and saved under `out_denoised/<Species>/<stem>_<idx:04d>.wav`.
+    noise estimation, trimmed to `[begin - call_pad, end + call_pad]` (capped at `max_dur`
+    when `> 0`), cosine edge-faded, peak-normalized, and saved under
+    `out_denoised/<Species>/<clip_id>.wav`.
 
     The generated `out_denoised/index.csv` stores portable relative paths alongside full
-    provenance metadata (`source_file`, `raw_file`, `date`, `time`, `zone`, `begin`, `end`,
-    `duration`), and optionally assigns grouped & stratified `train`/`val`/`test` splits.
+    provenance metadata (`clip_id`, `source_file`, `raw_file`, `date`, `time`, `zone`,
+    `begin`, `end`, `raw_duration`, `duration`), and optionally assigns grouped & stratified
+    `train`/`val`/`test` (and `excluded`) splits.
 
     Args:
         cfg: Optional Hydra `DictConfig` or path to a YAML config file.
@@ -159,14 +171,14 @@ def extract_and_denoise_dataset(
         out_denoised: Output directory for denoised clips and `index.csv`.
         out_raw: Optional output directory for matching un-denoised clips (when `save_raw=True`).
         save_raw: Whether to also save un-denoised extracted clips to `out_raw`. Defaults to False.
-        delimiter: CSV delimiter for `annotations_csv`. Defaults to `";"`.
+        delimiter: CSV delimiter for `annotations_csv` and `index.csv`. Defaults to `";"`.
         call_pad: Padding (seconds) added before/after each call in the saved clip. Defaults to 0.2.
-        fade_sec: Cosine edge fade duration (seconds) outside `[call - 0.1s, call + 0.1s]` to
-            prevent step clicks when `encode.py` zero-pads shorter clips (`0.0` disables).
-            Defaults to 0.1.
+        fade_sec: Cosine edge fade duration (seconds) outside `[call - 0.1s, call + 0.1s]`
+            (`0.0` disables). Defaults to 0.1.
         context_sec: Extra context (seconds) loaded around each call to estimate the noise profile.
             Defaults to 2.0.
-        max_dur: Maximum saved clip duration in seconds. Defaults to 3.0.
+        max_dur: Maximum saved clip duration in seconds (`<= 0` or `None` extracts uncapped).
+            Defaults to 10.0.
         target_sr: Output sample rate in Hz. Defaults to 22050.
         peak_norm: Target peak amplitude (`<= 0` disables peak normalization). Defaults to 0.9.
         prop_decrease: Spectral gating noise-reduction strength in `[0, 1]`. Defaults to 0.75.
@@ -174,16 +186,22 @@ def extract_and_denoise_dataset(
         n_fft: Spectral gating FFT window size. Defaults to 1024.
         freq_mask_smooth_hz: Spectral gating frequency smoothing in Hz. Defaults to 500.
         time_mask_smooth_ms: Spectral gating temporal smoothing in ms. Defaults to 50.
-        create_splits: If `True`, automatically assign grouped & stratified `train`/`val`/`test`
-            splits into `out_denoised/index.csv` via `dataset.split.split_index_csv`.
-            Defaults to True.
+        create_splits: If `True`, assigns grouped & stratified splits via
+            `dataset.split.split_index_csv`. Defaults to True.
         train_ratio: Train split fraction (used when `create_splits=True`). Defaults to 0.70.
         val_ratio: Validation split fraction (used when `create_splits=True`). Defaults to 0.15.
         test_ratio: Test split fraction (used when `create_splits=True`). Defaults to 0.15.
-        group_col: Column to group splits by (e.g. `"raw_file"` to keep all sequences from the
-            same 30-min recording in one split, or `"source_file"` for sequence-level grouping).
-            Defaults to `"raw_file"`.
+        group_col: Column to group splits by (e.g. `"source_file"` for sequence-level grouping
+            or `"raw_file"` for 30-min recording grouping). Defaults to `"raw_file"`.
         seed: Random seed for reproducible splitting. Defaults to 42.
+        exclude_pairs: Optional `(species, calltype)` pairs (or `"Species/CallType"` strings)
+            to mark `split="excluded"` instead of assigning to train/val/test.
+        min_groups_per_pair: Exclude pairs with fewer than this many distinct recording groups
+            (`0` disables). Defaults to 0.
+        min_clips_per_pair: Exclude pairs with fewer than this many clips (`0` disables).
+            Defaults to 0.
+        split_restarts: Number of multi-start restarts for the split solver. Defaults to 32.
+        manifest_csv: Optional path to export a canonical split manifest CSV + SHA-256 sidecar.
 
     Returns:
         Path: Path to the generated `out_denoised/index.csv`.
@@ -207,7 +225,8 @@ def extract_and_denoise_dataset(
     pad_s = float(pick_config(call_pad, cfg_dict, "call_pad", 0.2))
     fade_s = float(pick_config(fade_sec, cfg_dict, "fade_sec", 0.1))
     ctx_s = float(pick_config(context_sec, cfg_dict, "context_sec", 2.0))
-    max_clip_s = float(pick_config(max_dur, cfg_dict, "max_dur", 3.0))
+    max_clip_raw = pick_config(max_dur, cfg_dict, "max_dur", 10.0)
+    max_clip_s = float(max_clip_raw) if max_clip_raw is not None else 0.0
     sr = int(pick_config(target_sr, cfg_dict, "target_sr", 22050))
     peak = float(pick_config(peak_norm, cfg_dict, "peak_norm", 0.9))
 
@@ -223,6 +242,12 @@ def extract_and_denoise_dataset(
     te_ratio = float(pick_config(test_ratio, cfg_dict, "test_ratio", 0.15))
     split_group_col = pick_config(group_col, cfg_dict, "group_col", "raw_file")
     split_seed = int(pick_config(seed, cfg_dict, "seed", 42))
+    excl_pairs = pick_config(exclude_pairs, cfg_dict, "exclude_pairs", None)
+    min_grp = int(pick_config(min_groups_per_pair, cfg_dict, "min_groups_per_pair", 0))
+    min_clp = int(pick_config(min_clips_per_pair, cfg_dict, "min_clips_per_pair", 0))
+    n_rest = int(pick_config(split_restarts, cfg_dict, "split_restarts", 32))
+    manifest_raw = pick_config(manifest_csv, cfg_dict, "manifest_csv", None)
+    manifest_path = Path(manifest_raw) if manifest_raw else None
 
     wav_index, by_file = scan_annotations(csv_path, wav_dir, delimiter=csv_delim)
 
@@ -232,6 +257,7 @@ def extract_and_denoise_dataset(
 
     index_rows: List[Dict[str, Any]] = [] # list dictionary for each call, that will be compiled to CSV at the end
     skipped = 0
+    truncated = 0
 
     for fname in tqdm(sorted(by_file.keys()), desc="Extracting & denoising"):
         annots = by_file[fname] # annotation list for file
@@ -258,16 +284,19 @@ def extract_and_denoise_dataset(
                 skipped += 1
                 continue
             
-            # Find clip stat and end with padding seconds.
+            # Find clip start and end with padding seconds.
             clip_start = max(0.0, begin - pad_s)
             clip_end = min(file_dur, end + pad_s)
-            clip_dur = min(clip_end - clip_start, max_clip_s)
+            uncapped_dur = clip_end - clip_start
+            was_truncated = max_clip_s > 0.0 and uncapped_dur > max_clip_s
+            clip_dur = min(uncapped_dur, max_clip_s) if max_clip_s > 0.0 else uncapped_dur
             if clip_dur <= 0.0:
                 skipped += 1
                 continue
 
             stem = Path(fname).stem # final path component without suffix
-            out_name = f"{stem}_{idx:04d}.wav"
+            clip_id = f"{stem}_{idx:04d}"
+            out_name = f"{clip_id}.wav"
             rel_path = Path(sp) / out_name # separate by species the paths in the folder
 
             dst_den = denoised_dir / rel_path
@@ -325,12 +354,16 @@ def extract_and_denoise_dataset(
                         raw_rel_str = rel_path.as_posix()
 
                 saved_dur = (trim_e - trim_s) / float(sr)
+                raw_dur = max(0.0, end - begin)
+                if was_truncated:
+                    truncated += 1
                 index_rows.append(
                     {
+                        "clip_id": clip_id,
                         "path": rel_path.as_posix(),
                         "path_raw": raw_rel_str,
                         "species": sp,
-                        "call_type": ann["call_type"],
+                        "calltype": ann["calltype"],
                         "source_file": ann["source_file"],
                         "raw_file": ann["raw_file"],
                         "date": ann["date"],
@@ -338,6 +371,7 @@ def extract_and_denoise_dataset(
                         "zone": ann["zone"],
                         "begin": f"{begin:.6f}",
                         "end": f"{end:.6f}",
+                        "raw_duration": f"{raw_dur:.4f}",
                         "duration": f"{saved_dur:.4f}",
                     }
                 )
@@ -355,8 +389,15 @@ def extract_and_denoise_dataset(
         test_ratio=te_ratio,
         group_col=split_group_col,
         seed=split_seed,
+        exclude_pairs=excl_pairs,
+        min_groups_per_pair=min_grp,
+        min_clips_per_pair=min_clp,
+        n_restarts=n_rest,
+        manifest_csv=manifest_path,
         raw_dir=raw_dir if do_save_raw else None,
         skipped=skipped,
+        truncated=truncated,
+        max_dur=max_clip_s if max_clip_s > 0.0 else None,
         label="Extraction & denoising",
     )
 
@@ -393,6 +434,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Column to group splits by (default: raw_file)",
     )
     parser.add_argument("--seed", type=int, default=None, help="Random seed for splitting")
+    parser.add_argument("--exclude_pairs", nargs="*", default=None, help="Optional 'Species/CallType' pairs to exclude")
+    parser.add_argument("--min_groups_per_pair", type=int, default=None, help="Exclude pairs with fewer than N recording groups")
+    parser.add_argument("--min_clips_per_pair", type=int, default=None, help="Exclude pairs with fewer than N clips")
+    parser.add_argument("--split_restarts", type=int, default=None, help="Multi-start restarts for split solver")
+    parser.add_argument("--manifest_csv", type=str, default=None, help="Optional path to export canonical split manifest")
     return parser
 
 
@@ -441,6 +487,11 @@ def main() -> None:
             create_splits=create_splits_val,
             group_col=args.group_col,
             seed=args.seed,
+            exclude_pairs=args.exclude_pairs,
+            min_groups_per_pair=args.min_groups_per_pair,
+            min_clips_per_pair=args.min_clips_per_pair,
+            split_restarts=args.split_restarts,
+            manifest_csv=args.manifest_csv,
         )
     else:
         _hydra_main()

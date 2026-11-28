@@ -8,7 +8,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 import torch
 from omegaconf import DictConfig, OmegaConf
 
-from common.constants import CALL_TYPES, CLASSES
+from utils.labels import is_valid_label, label_to_id
 from utils.types import AudioTuple, ConfigMapping, DeviceLike
 
 
@@ -21,7 +21,11 @@ def log_wandb_audio_samples(
     std: torch.Tensor,
     device: DeviceLike,
     step: int,
-    preview_pairs: Sequence[Sequence[str]] = (("Diana", "Alarm"), ("Badius", "Contact")),
+    preview_pairs: Sequence[Sequence[str]] = (
+        ("Diana", "Alarm"),
+        ("Badius", "Copulation"),
+        ("Polykomus", "Alarm"),
+    ),
 ) -> None:
     """Generate fixed-seed audio previews via `sample_latent_fn` and log them to W&B.
 
@@ -34,7 +38,7 @@ def log_wandb_audio_samples(
         std (torch.Tensor): Per-channel latent std `(D_lat,)`.
         device (str): Torch device string.
         step (int): Current training epoch or global step.
-        preview_pairs (Sequence[Sequence[str]]): Pairs of `(species_name, call_type_name)`
+        preview_pairs (Sequence[Sequence[str]]): Pairs of `(species_name, calltype_name)`
             to synthesize and log.
     """
     mean_d = mean.to(device)
@@ -42,10 +46,11 @@ def log_wandb_audio_samples(
     audio_logs = {}
 
     for sp_name, ct_name in preview_pairs:
-        if sp_name not in CLASSES or ct_name not in CALL_TYPES:
+        if not is_valid_label((sp_name, ct_name), "both"):
             continue
-        sp = torch.tensor([CLASSES.index(sp_name)], dtype=torch.long, device=device)
-        ct = torch.tensor([CALL_TYPES.index(ct_name)], dtype=torch.long, device=device)
+        sp_id, ct_id = label_to_id((sp_name, ct_name), "both")  # type: ignore[misc]
+        sp = torch.tensor([sp_id], dtype=torch.long, device=device)
+        ct = torch.tensor([ct_id], dtype=torch.long, device=device)
 
         z_norm = sample_latent_fn(sp, ct)
         z = z_norm * std_d + mean_d
@@ -88,7 +93,7 @@ class WandbMonitor:
         self.enabled: bool = bool(cfg_dict.get("enabled", False))
         self.sample_every: int = int(cfg_dict.get("sample_every", 50))
         self.preview_pairs = cfg_dict.get(
-            "preview_pairs", [("Diana", "Alarm"), ("Badius", "Contact")]
+            "preview_pairs", [("Diana", "Alarm"), ("Badius", "Copulation"), ("Polykomus", "Alarm")]
         )
         self.preview_steps: int = int(cfg_dict.get("preview_steps", 20))
         self.preview_cfg_species: float = float(cfg_dict.get("preview_cfg_species", 3.0))

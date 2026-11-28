@@ -69,6 +69,24 @@
                     <a class="variable" href="#LabelItem">LabelItem</a>
             </li>
             <li>
+                    <a class="variable" href="#TaskArg">TaskArg</a>
+            </li>
+            <li>
+                    <a class="function" href="#normalize_task">normalize_task</a>
+            </li>
+            <li>
+                    <a class="function" href="#get_label_names">get_label_names</a>
+            </li>
+            <li>
+                    <a class="function" href="#label_to_id">label_to_id</a>
+            </li>
+            <li>
+                    <a class="function" href="#id_to_label">id_to_label</a>
+            </li>
+            <li>
+                    <a class="function" href="#is_valid_label">is_valid_label</a>
+            </li>
+            <li>
                     <a class="function" href="#load_dict_config">load_dict_config</a>
             </li>
             <li>
@@ -117,14 +135,14 @@
                     <h1 class="modulename">
 utils    </h1>
 
-                        <div class="docstring"><p>Shared utility helpers (types, device selection, Hydra config loading, audio I/O).</p>
+                        <div class="docstring"><p>Shared utility helpers (types, labels, device selection, Hydra config loading, audio I/O).</p>
 </div>
 
                         <input id="mod-utils-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
 
                         <label class="view-source-button" for="mod-utils-view-source"><span>View Source</span></label>
 
-                        <div class="pdoc-code codehilite"><pre><span></span><span id="L-1"><a href="#L-1"><span class="linenos"> 1</span></a><span class="sd">"""Shared utility helpers (types, device selection, Hydra config loading, audio I/O)."""</span>
+                        <div class="pdoc-code codehilite"><pre><span></span><span id="L-1"><a href="#L-1"><span class="linenos"> 1</span></a><span class="sd">"""Shared utility helpers (types, labels, device selection, Hydra config loading, audio I/O)."""</span>
 </span><span id="L-2"><a href="#L-2"><span class="linenos"> 2</span></a>
 </span><span id="L-3"><a href="#L-3"><span class="linenos"> 3</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">.audio</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
 </span><span id="L-4"><a href="#L-4"><span class="linenos"> 4</span></a>    <span class="n">apply_cosine_edge_fade</span><span class="p">,</span>
@@ -135,47 +153,61 @@ utils    </h1>
 </span><span id="L-9"><a href="#L-9"><span class="linenos"> 9</span></a>    <span class="n">prepare_waveform</span><span class="p">,</span>
 </span><span id="L-10"><a href="#L-10"><span class="linenos">10</span></a>    <span class="n">save_audio</span><span class="p">,</span>
 </span><span id="L-11"><a href="#L-11"><span class="linenos">11</span></a><span class="p">)</span>
-</span><span id="L-12"><a href="#L-12"><span class="linenos">12</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">.types</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-</span><span id="L-13"><a href="#L-13"><span class="linenos">13</span></a>    <span class="n">ArrayLike</span><span class="p">,</span>
-</span><span id="L-14"><a href="#L-14"><span class="linenos">14</span></a>    <span class="n">AudioBatch</span><span class="p">,</span>
-</span><span id="L-15"><a href="#L-15"><span class="linenos">15</span></a>    <span class="n">AudioInput</span><span class="p">,</span>
-</span><span id="L-16"><a href="#L-16"><span class="linenos">16</span></a>    <span class="n">AudioSource</span><span class="p">,</span>
-</span><span id="L-17"><a href="#L-17"><span class="linenos">17</span></a>    <span class="n">AudioTuple</span><span class="p">,</span>
-</span><span id="L-18"><a href="#L-18"><span class="linenos">18</span></a>    <span class="n">ConfigMapping</span><span class="p">,</span>
-</span><span id="L-19"><a href="#L-19"><span class="linenos">19</span></a>    <span class="n">ConfigSource</span><span class="p">,</span>
-</span><span id="L-20"><a href="#L-20"><span class="linenos">20</span></a>    <span class="n">DeviceLike</span><span class="p">,</span>
-</span><span id="L-21"><a href="#L-21"><span class="linenos">21</span></a>    <span class="n">LabelItem</span><span class="p">,</span>
-</span><span id="L-22"><a href="#L-22"><span class="linenos">22</span></a>    <span class="n">PathLike</span><span class="p">,</span>
-</span><span id="L-23"><a href="#L-23"><span class="linenos">23</span></a>    <span class="n">SampleRateArg</span><span class="p">,</span>
-</span><span id="L-24"><a href="#L-24"><span class="linenos">24</span></a>    <span class="n">WaveformLike</span><span class="p">,</span>
-</span><span id="L-25"><a href="#L-25"><span class="linenos">25</span></a><span class="p">)</span>
-</span><span id="L-26"><a href="#L-26"><span class="linenos">26</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_config_section</span><span class="p">,</span> <span class="n">load_dict_config</span><span class="p">,</span> <span class="n">pick_config</span><span class="p">,</span> <span class="n">resolve_device</span>
-</span><span id="L-27"><a href="#L-27"><span class="linenos">27</span></a>
-</span><span id="L-28"><a href="#L-28"><span class="linenos">28</span></a><span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
-</span><span id="L-29"><a href="#L-29"><span class="linenos">29</span></a>    <span class="s2">"PathLike"</span><span class="p">,</span>
-</span><span id="L-30"><a href="#L-30"><span class="linenos">30</span></a>    <span class="s2">"DeviceLike"</span><span class="p">,</span>
-</span><span id="L-31"><a href="#L-31"><span class="linenos">31</span></a>    <span class="s2">"ConfigSource"</span><span class="p">,</span>
-</span><span id="L-32"><a href="#L-32"><span class="linenos">32</span></a>    <span class="s2">"ConfigMapping"</span><span class="p">,</span>
-</span><span id="L-33"><a href="#L-33"><span class="linenos">33</span></a>    <span class="s2">"ArrayLike"</span><span class="p">,</span>
-</span><span id="L-34"><a href="#L-34"><span class="linenos">34</span></a>    <span class="s2">"WaveformLike"</span><span class="p">,</span>
-</span><span id="L-35"><a href="#L-35"><span class="linenos">35</span></a>    <span class="s2">"AudioTuple"</span><span class="p">,</span>
-</span><span id="L-36"><a href="#L-36"><span class="linenos">36</span></a>    <span class="s2">"AudioInput"</span><span class="p">,</span>
-</span><span id="L-37"><a href="#L-37"><span class="linenos">37</span></a>    <span class="s2">"AudioSource"</span><span class="p">,</span>
-</span><span id="L-38"><a href="#L-38"><span class="linenos">38</span></a>    <span class="s2">"AudioBatch"</span><span class="p">,</span>
-</span><span id="L-39"><a href="#L-39"><span class="linenos">39</span></a>    <span class="s2">"SampleRateArg"</span><span class="p">,</span>
-</span><span id="L-40"><a href="#L-40"><span class="linenos">40</span></a>    <span class="s2">"LabelItem"</span><span class="p">,</span>
-</span><span id="L-41"><a href="#L-41"><span class="linenos">41</span></a>    <span class="s2">"load_dict_config"</span><span class="p">,</span>
-</span><span id="L-42"><a href="#L-42"><span class="linenos">42</span></a>    <span class="s2">"load_config_section"</span><span class="p">,</span>
-</span><span id="L-43"><a href="#L-43"><span class="linenos">43</span></a>    <span class="s2">"pick_config"</span><span class="p">,</span>
-</span><span id="L-44"><a href="#L-44"><span class="linenos">44</span></a>    <span class="s2">"resolve_device"</span><span class="p">,</span>
-</span><span id="L-45"><a href="#L-45"><span class="linenos">45</span></a>    <span class="s2">"is_audio_tuple"</span><span class="p">,</span>
-</span><span id="L-46"><a href="#L-46"><span class="linenos">46</span></a>    <span class="s2">"get_audio_info"</span><span class="p">,</span>
-</span><span id="L-47"><a href="#L-47"><span class="linenos">47</span></a>    <span class="s2">"prepare_waveform"</span><span class="p">,</span>
-</span><span id="L-48"><a href="#L-48"><span class="linenos">48</span></a>    <span class="s2">"load_audio"</span><span class="p">,</span>
-</span><span id="L-49"><a href="#L-49"><span class="linenos">49</span></a>    <span class="s2">"save_audio"</span><span class="p">,</span>
-</span><span id="L-50"><a href="#L-50"><span class="linenos">50</span></a>    <span class="s2">"peak_normalize"</span><span class="p">,</span>
-</span><span id="L-51"><a href="#L-51"><span class="linenos">51</span></a>    <span class="s2">"apply_cosine_edge_fade"</span><span class="p">,</span>
-</span><span id="L-52"><a href="#L-52"><span class="linenos">52</span></a><span class="p">]</span>
+</span><span id="L-12"><a href="#L-12"><span class="linenos">12</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">.labels</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+</span><span id="L-13"><a href="#L-13"><span class="linenos">13</span></a>    <span class="n">get_label_names</span><span class="p">,</span>
+</span><span id="L-14"><a href="#L-14"><span class="linenos">14</span></a>    <span class="n">id_to_label</span><span class="p">,</span>
+</span><span id="L-15"><a href="#L-15"><span class="linenos">15</span></a>    <span class="n">is_valid_label</span><span class="p">,</span>
+</span><span id="L-16"><a href="#L-16"><span class="linenos">16</span></a>    <span class="n">label_to_id</span><span class="p">,</span>
+</span><span id="L-17"><a href="#L-17"><span class="linenos">17</span></a>    <span class="n">normalize_task</span><span class="p">,</span>
+</span><span id="L-18"><a href="#L-18"><span class="linenos">18</span></a><span class="p">)</span>
+</span><span id="L-19"><a href="#L-19"><span class="linenos">19</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">.types</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+</span><span id="L-20"><a href="#L-20"><span class="linenos">20</span></a>    <span class="n">ArrayLike</span><span class="p">,</span>
+</span><span id="L-21"><a href="#L-21"><span class="linenos">21</span></a>    <span class="n">AudioBatch</span><span class="p">,</span>
+</span><span id="L-22"><a href="#L-22"><span class="linenos">22</span></a>    <span class="n">AudioInput</span><span class="p">,</span>
+</span><span id="L-23"><a href="#L-23"><span class="linenos">23</span></a>    <span class="n">AudioSource</span><span class="p">,</span>
+</span><span id="L-24"><a href="#L-24"><span class="linenos">24</span></a>    <span class="n">AudioTuple</span><span class="p">,</span>
+</span><span id="L-25"><a href="#L-25"><span class="linenos">25</span></a>    <span class="n">ConfigMapping</span><span class="p">,</span>
+</span><span id="L-26"><a href="#L-26"><span class="linenos">26</span></a>    <span class="n">ConfigSource</span><span class="p">,</span>
+</span><span id="L-27"><a href="#L-27"><span class="linenos">27</span></a>    <span class="n">DeviceLike</span><span class="p">,</span>
+</span><span id="L-28"><a href="#L-28"><span class="linenos">28</span></a>    <span class="n">LabelItem</span><span class="p">,</span>
+</span><span id="L-29"><a href="#L-29"><span class="linenos">29</span></a>    <span class="n">PathLike</span><span class="p">,</span>
+</span><span id="L-30"><a href="#L-30"><span class="linenos">30</span></a>    <span class="n">SampleRateArg</span><span class="p">,</span>
+</span><span id="L-31"><a href="#L-31"><span class="linenos">31</span></a>    <span class="n">TaskArg</span><span class="p">,</span>
+</span><span id="L-32"><a href="#L-32"><span class="linenos">32</span></a>    <span class="n">WaveformLike</span><span class="p">,</span>
+</span><span id="L-33"><a href="#L-33"><span class="linenos">33</span></a><span class="p">)</span>
+</span><span id="L-34"><a href="#L-34"><span class="linenos">34</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_config_section</span><span class="p">,</span> <span class="n">load_dict_config</span><span class="p">,</span> <span class="n">pick_config</span><span class="p">,</span> <span class="n">resolve_device</span>
+</span><span id="L-35"><a href="#L-35"><span class="linenos">35</span></a>
+</span><span id="L-36"><a href="#L-36"><span class="linenos">36</span></a><span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="L-37"><a href="#L-37"><span class="linenos">37</span></a>    <span class="s2">"PathLike"</span><span class="p">,</span>
+</span><span id="L-38"><a href="#L-38"><span class="linenos">38</span></a>    <span class="s2">"DeviceLike"</span><span class="p">,</span>
+</span><span id="L-39"><a href="#L-39"><span class="linenos">39</span></a>    <span class="s2">"ConfigSource"</span><span class="p">,</span>
+</span><span id="L-40"><a href="#L-40"><span class="linenos">40</span></a>    <span class="s2">"ConfigMapping"</span><span class="p">,</span>
+</span><span id="L-41"><a href="#L-41"><span class="linenos">41</span></a>    <span class="s2">"ArrayLike"</span><span class="p">,</span>
+</span><span id="L-42"><a href="#L-42"><span class="linenos">42</span></a>    <span class="s2">"WaveformLike"</span><span class="p">,</span>
+</span><span id="L-43"><a href="#L-43"><span class="linenos">43</span></a>    <span class="s2">"AudioTuple"</span><span class="p">,</span>
+</span><span id="L-44"><a href="#L-44"><span class="linenos">44</span></a>    <span class="s2">"AudioInput"</span><span class="p">,</span>
+</span><span id="L-45"><a href="#L-45"><span class="linenos">45</span></a>    <span class="s2">"AudioSource"</span><span class="p">,</span>
+</span><span id="L-46"><a href="#L-46"><span class="linenos">46</span></a>    <span class="s2">"AudioBatch"</span><span class="p">,</span>
+</span><span id="L-47"><a href="#L-47"><span class="linenos">47</span></a>    <span class="s2">"SampleRateArg"</span><span class="p">,</span>
+</span><span id="L-48"><a href="#L-48"><span class="linenos">48</span></a>    <span class="s2">"LabelItem"</span><span class="p">,</span>
+</span><span id="L-49"><a href="#L-49"><span class="linenos">49</span></a>    <span class="s2">"TaskArg"</span><span class="p">,</span>
+</span><span id="L-50"><a href="#L-50"><span class="linenos">50</span></a>    <span class="s2">"normalize_task"</span><span class="p">,</span>
+</span><span id="L-51"><a href="#L-51"><span class="linenos">51</span></a>    <span class="s2">"get_label_names"</span><span class="p">,</span>
+</span><span id="L-52"><a href="#L-52"><span class="linenos">52</span></a>    <span class="s2">"label_to_id"</span><span class="p">,</span>
+</span><span id="L-53"><a href="#L-53"><span class="linenos">53</span></a>    <span class="s2">"id_to_label"</span><span class="p">,</span>
+</span><span id="L-54"><a href="#L-54"><span class="linenos">54</span></a>    <span class="s2">"is_valid_label"</span><span class="p">,</span>
+</span><span id="L-55"><a href="#L-55"><span class="linenos">55</span></a>    <span class="s2">"load_dict_config"</span><span class="p">,</span>
+</span><span id="L-56"><a href="#L-56"><span class="linenos">56</span></a>    <span class="s2">"load_config_section"</span><span class="p">,</span>
+</span><span id="L-57"><a href="#L-57"><span class="linenos">57</span></a>    <span class="s2">"pick_config"</span><span class="p">,</span>
+</span><span id="L-58"><a href="#L-58"><span class="linenos">58</span></a>    <span class="s2">"resolve_device"</span><span class="p">,</span>
+</span><span id="L-59"><a href="#L-59"><span class="linenos">59</span></a>    <span class="s2">"is_audio_tuple"</span><span class="p">,</span>
+</span><span id="L-60"><a href="#L-60"><span class="linenos">60</span></a>    <span class="s2">"get_audio_info"</span><span class="p">,</span>
+</span><span id="L-61"><a href="#L-61"><span class="linenos">61</span></a>    <span class="s2">"prepare_waveform"</span><span class="p">,</span>
+</span><span id="L-62"><a href="#L-62"><span class="linenos">62</span></a>    <span class="s2">"load_audio"</span><span class="p">,</span>
+</span><span id="L-63"><a href="#L-63"><span class="linenos">63</span></a>    <span class="s2">"save_audio"</span><span class="p">,</span>
+</span><span id="L-64"><a href="#L-64"><span class="linenos">64</span></a>    <span class="s2">"peak_normalize"</span><span class="p">,</span>
+</span><span id="L-65"><a href="#L-65"><span class="linenos">65</span></a>    <span class="s2">"apply_cosine_edge_fade"</span><span class="p">,</span>
+</span><span id="L-66"><a href="#L-66"><span class="linenos">66</span></a><span class="p">]</span>
 </span></pre></div>
 
 
@@ -324,6 +356,302 @@ utils    </h1>
     <a class="headerlink" href="#LabelItem"></a>
     
     
+
+                </section>
+                <section id="TaskArg">
+                    <div class="attr variable">
+            <span class="name">TaskArg</span>        =
+<span class="default_value">typing.Union[str, typing.Sequence[str]]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TaskArg"></a>
+    
+    
+
+                </section>
+                <section id="normalize_task">
+                            <input id="normalize_task-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">normalize_task</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">task</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+                <label class="view-source-button" for="normalize_task-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#normalize_task"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="normalize_task-27"><a href="#normalize_task-27"><span class="linenos">27</span></a><span class="k">def</span><span class="w"> </span><span class="nf">normalize_task</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">TaskArg</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="normalize_task-28"><a href="#normalize_task-28"><span class="linenos">28</span></a><span class="w">    </span><span class="sd">"""Normalize a task specifier into `"species"`, `"calltype"`, or `"both"`.</span>
+</span><span id="normalize_task-29"><a href="#normalize_task-29"><span class="linenos">29</span></a>
+</span><span id="normalize_task-30"><a href="#normalize_task-30"><span class="linenos">30</span></a><span class="sd">    Args:</span>
+</span><span id="normalize_task-31"><a href="#normalize_task-31"><span class="linenos">31</span></a><span class="sd">        task: Task name (`"species"`, `"calltype"`, `"both"`) or sequence of task names</span>
+</span><span id="normalize_task-32"><a href="#normalize_task-32"><span class="linenos">32</span></a><span class="sd">            such as `("species", "calltype")`.</span>
+</span><span id="normalize_task-33"><a href="#normalize_task-33"><span class="linenos">33</span></a>
+</span><span id="normalize_task-34"><a href="#normalize_task-34"><span class="linenos">34</span></a><span class="sd">    Returns:</span>
+</span><span id="normalize_task-35"><a href="#normalize_task-35"><span class="linenos">35</span></a><span class="sd">        str: Canonical task string (`"species"`, `"calltype"`, or `"both"`).</span>
+</span><span id="normalize_task-36"><a href="#normalize_task-36"><span class="linenos">36</span></a><span class="sd">    """</span>
+</span><span id="normalize_task-37"><a href="#normalize_task-37"><span class="linenos">37</span></a>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">task</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+</span><span id="normalize_task-38"><a href="#normalize_task-38"><span class="linenos">38</span></a>        <span class="n">norm</span> <span class="o">=</span> <span class="n">task</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+</span><span id="normalize_task-39"><a href="#normalize_task-39"><span class="linenos">39</span></a>        <span class="k">if</span> <span class="n">norm</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"species"</span><span class="p">,</span> <span class="s2">"calltype"</span><span class="p">,</span> <span class="s2">"both"</span><span class="p">):</span>
+</span><span id="normalize_task-40"><a href="#normalize_task-40"><span class="linenos">40</span></a>            <span class="k">return</span> <span class="n">norm</span>
+</span><span id="normalize_task-41"><a href="#normalize_task-41"><span class="linenos">41</span></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unsupported task </span><span class="si">{</span><span class="n">task</span><span class="si">!r}</span><span class="s2">. Expected 'species', 'calltype', or 'both'."</span><span class="p">)</span>
+</span><span id="normalize_task-42"><a href="#normalize_task-42"><span class="linenos">42</span></a>
+</span><span id="normalize_task-43"><a href="#normalize_task-43"><span class="linenos">43</span></a>    <span class="n">items</span> <span class="o">=</span> <span class="p">{</span><span class="n">t</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">task</span><span class="p">}</span>
+</span><span id="normalize_task-44"><a href="#normalize_task-44"><span class="linenos">44</span></a>    <span class="k">if</span> <span class="n">items</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"species"</span><span class="p">}:</span>
+</span><span id="normalize_task-45"><a href="#normalize_task-45"><span class="linenos">45</span></a>        <span class="k">return</span> <span class="s2">"species"</span>
+</span><span id="normalize_task-46"><a href="#normalize_task-46"><span class="linenos">46</span></a>    <span class="k">if</span> <span class="n">items</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"calltype"</span><span class="p">}:</span>
+</span><span id="normalize_task-47"><a href="#normalize_task-47"><span class="linenos">47</span></a>        <span class="k">return</span> <span class="s2">"calltype"</span>
+</span><span id="normalize_task-48"><a href="#normalize_task-48"><span class="linenos">48</span></a>    <span class="k">if</span> <span class="n">items</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"species"</span><span class="p">,</span> <span class="s2">"calltype"</span><span class="p">}:</span>
+</span><span id="normalize_task-49"><a href="#normalize_task-49"><span class="linenos">49</span></a>        <span class="k">return</span> <span class="s2">"both"</span>
+</span><span id="normalize_task-50"><a href="#normalize_task-50"><span class="linenos">50</span></a>    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unsupported task sequence </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">task</span><span class="p">)</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Normalize a task specifier into <code>"species"</code>, <code>"calltype"</code>, or <code>"both"</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>task:</strong>  Task name (<code>"species"</code>, <code>"calltype"</code>, <code>"both"</code>) or sequence of task names
+such as <code>("species", "calltype")</code>.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>str: Canonical task string (<code>"species"</code>, <code>"calltype"</code>, or <code>"both"</code>).</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="get_label_names">
+                            <input id="get_label_names-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">get_label_names</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">task</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="s1">'species'</span></span><span class="return-annotation">) -> <span class="n">Union</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span>:</span></span>
+
+                <label class="view-source-button" for="get_label_names-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#get_label_names"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="get_label_names-53"><a href="#get_label_names-53"><span class="linenos">53</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_label_names</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">TaskArg</span> <span class="o">=</span> <span class="s2">"species"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Union</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]:</span>
+</span><span id="get_label_names-54"><a href="#get_label_names-54"><span class="linenos">54</span></a><span class="w">    </span><span class="sd">"""Return canonical class names for `task`.</span>
+</span><span id="get_label_names-55"><a href="#get_label_names-55"><span class="linenos">55</span></a>
+</span><span id="get_label_names-56"><a href="#get_label_names-56"><span class="linenos">56</span></a><span class="sd">    Args:</span>
+</span><span id="get_label_names-57"><a href="#get_label_names-57"><span class="linenos">57</span></a><span class="sd">        task: `"species"`, `"calltype"`, `"both"`, or `("species", "calltype")`.</span>
+</span><span id="get_label_names-58"><a href="#get_label_names-58"><span class="linenos">58</span></a><span class="sd">            Defaults to `"species"`.</span>
+</span><span id="get_label_names-59"><a href="#get_label_names-59"><span class="linenos">59</span></a>
+</span><span id="get_label_names-60"><a href="#get_label_names-60"><span class="linenos">60</span></a><span class="sd">    Returns:</span>
+</span><span id="get_label_names-61"><a href="#get_label_names-61"><span class="linenos">61</span></a><span class="sd">        list[str] | tuple[list[str], list[str]]: Class names for single tasks, or</span>
+</span><span id="get_label_names-62"><a href="#get_label_names-62"><span class="linenos">62</span></a><span class="sd">            `(species_names, calltype_names)` when `task="both"`.</span>
+</span><span id="get_label_names-63"><a href="#get_label_names-63"><span class="linenos">63</span></a><span class="sd">    """</span>
+</span><span id="get_label_names-64"><a href="#get_label_names-64"><span class="linenos">64</span></a>    <span class="n">resolved</span> <span class="o">=</span> <span class="n">normalize_task</span><span class="p">(</span><span class="n">task</span><span class="p">)</span>
+</span><span id="get_label_names-65"><a href="#get_label_names-65"><span class="linenos">65</span></a>    <span class="k">if</span> <span class="n">resolved</span> <span class="o">==</span> <span class="s2">"species"</span><span class="p">:</span>
+</span><span id="get_label_names-66"><a href="#get_label_names-66"><span class="linenos">66</span></a>        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">CLASSES</span><span class="p">)</span>
+</span><span id="get_label_names-67"><a href="#get_label_names-67"><span class="linenos">67</span></a>    <span class="k">if</span> <span class="n">resolved</span> <span class="o">==</span> <span class="s2">"calltype"</span><span class="p">:</span>
+</span><span id="get_label_names-68"><a href="#get_label_names-68"><span class="linenos">68</span></a>        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">CALL_TYPES</span><span class="p">)</span>
+</span><span id="get_label_names-69"><a href="#get_label_names-69"><span class="linenos">69</span></a>    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">CLASSES</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="n">CALL_TYPES</span><span class="p">)</span> <span class="c1"># case of both</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Return canonical class names for <code>task</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>task:</strong>  <code>"species"</code>, <code>"calltype"</code>, <code>"both"</code>, or <code>("species", "calltype")</code>.
+Defaults to <code>"species"</code>.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>list[str] | tuple[list[str], list[str]]: Class names for single tasks, or
+      <code>(species_names, calltype_names)</code> when <code>task="both"</code>.</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="label_to_id">
+                            <input id="label_to_id-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">label_to_id</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">labels</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">]],</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">]],</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]]</span>,</span><span class="param">	<span class="n">task</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="s1">'species'</span></span><span class="return-annotation">) -> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]]</span>:</span></span>
+
+                <label class="view-source-button" for="label_to_id-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#label_to_id"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="label_to_id-80"><a href="#label_to_id-80"><span class="linenos"> 80</span></a><span class="k">def</span><span class="w"> </span><span class="nf">label_to_id</span><span class="p">(</span>
+</span><span id="label_to_id-81"><a href="#label_to_id-81"><span class="linenos"> 81</span></a>    <span class="n">labels</span><span class="p">:</span> <span class="n">LabelInput</span><span class="p">,</span>
+</span><span id="label_to_id-82"><a href="#label_to_id-82"><span class="linenos"> 82</span></a>    <span class="n">task</span><span class="p">:</span> <span class="n">TaskArg</span> <span class="o">=</span> <span class="s2">"species"</span><span class="p">,</span>
+</span><span id="label_to_id-83"><a href="#label_to_id-83"><span class="linenos"> 83</span></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]]:</span>
+</span><span id="label_to_id-84"><a href="#label_to_id-84"><span class="linenos"> 84</span></a><span class="w">    </span><span class="sd">"""Convert species/calltype label(s) into canonical integer ID(s).</span>
+</span><span id="label_to_id-85"><a href="#label_to_id-85"><span class="linenos"> 85</span></a>
+</span><span id="label_to_id-86"><a href="#label_to_id-86"><span class="linenos"> 86</span></a><span class="sd">    Args:</span>
+</span><span id="label_to_id-87"><a href="#label_to_id-87"><span class="linenos"> 87</span></a><span class="sd">        labels: Single label (`str` or `int`), sequence of labels, `(species, calltype)`</span>
+</span><span id="label_to_id-88"><a href="#label_to_id-88"><span class="linenos"> 88</span></a><span class="sd">            tuple, or sequence of `(species, calltype)` pairs (when `task="both"`).</span>
+</span><span id="label_to_id-89"><a href="#label_to_id-89"><span class="linenos"> 89</span></a><span class="sd">        task: `"species"`, `"calltype"`, `"both"`, or `("species", "calltype")`.</span>
+</span><span id="label_to_id-90"><a href="#label_to_id-90"><span class="linenos"> 90</span></a><span class="sd">            Defaults to `"species"`.</span>
+</span><span id="label_to_id-91"><a href="#label_to_id-91"><span class="linenos"> 91</span></a>
+</span><span id="label_to_id-92"><a href="#label_to_id-92"><span class="linenos"> 92</span></a><span class="sd">    Returns:</span>
+</span><span id="label_to_id-93"><a href="#label_to_id-93"><span class="linenos"> 93</span></a><span class="sd">        int | list[int] | tuple[int, int] | list[tuple[int, int]]: Canonical integer ID(s)</span>
+</span><span id="label_to_id-94"><a href="#label_to_id-94"><span class="linenos"> 94</span></a><span class="sd">            matching the input shape (`int`/`list[int]` for single tasks, `(sp_id, ct_id)`</span>
+</span><span id="label_to_id-95"><a href="#label_to_id-95"><span class="linenos"> 95</span></a><span class="sd">            or `list[tuple[int, int]]` for `"both"`).</span>
+</span><span id="label_to_id-96"><a href="#label_to_id-96"><span class="linenos"> 96</span></a><span class="sd">    """</span>
+</span><span id="label_to_id-97"><a href="#label_to_id-97"><span class="linenos"> 97</span></a>    <span class="n">resolved</span> <span class="o">=</span> <span class="n">normalize_task</span><span class="p">(</span><span class="n">task</span><span class="p">)</span>
+</span><span id="label_to_id-98"><a href="#label_to_id-98"><span class="linenos"> 98</span></a>    <span class="k">if</span> <span class="n">resolved</span> <span class="o">==</span> <span class="s2">"both"</span><span class="p">:</span>
+</span><span id="label_to_id-99"><a href="#label_to_id-99"><span class="linenos"> 99</span></a>        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">labels</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">labels</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">labels</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">integer</span><span class="p">)):</span> <span class="c1"># tuple case</span>
+</span><span id="label_to_id-100"><a href="#label_to_id-100"><span class="linenos">100</span></a>            <span class="k">return</span> <span class="n">_to_id</span><span class="p">(</span><span class="n">labels</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">_SPECIES_TO_ID</span><span class="p">),</span> <span class="n">_to_id</span><span class="p">(</span><span class="n">labels</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">_CALLTYPE_TO_ID</span><span class="p">)</span>
+</span><span id="label_to_id-101"><a href="#label_to_id-101"><span class="linenos">101</span></a>        <span class="k">return</span> <span class="p">[(</span><span class="n">_to_id</span><span class="p">(</span><span class="n">sp</span><span class="p">,</span> <span class="n">_SPECIES_TO_ID</span><span class="p">),</span> <span class="n">_to_id</span><span class="p">(</span><span class="n">ct</span><span class="p">,</span> <span class="n">_CALLTYPE_TO_ID</span><span class="p">))</span> <span class="k">for</span> <span class="n">sp</span><span class="p">,</span> <span class="n">ct</span> <span class="ow">in</span> <span class="n">labels</span><span class="p">]</span>  <span class="c1"># type: ignore[misc]</span>
+</span><span id="label_to_id-102"><a href="#label_to_id-102"><span class="linenos">102</span></a>
+</span><span id="label_to_id-103"><a href="#label_to_id-103"><span class="linenos">103</span></a>    <span class="n">lookup</span> <span class="o">=</span> <span class="n">_SPECIES_TO_ID</span> <span class="k">if</span> <span class="n">resolved</span> <span class="o">==</span> <span class="s2">"species"</span> <span class="k">else</span> <span class="n">_CALLTYPE_TO_ID</span>
+</span><span id="label_to_id-104"><a href="#label_to_id-104"><span class="linenos">104</span></a>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">labels</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="n">_is_int_like</span><span class="p">(</span><span class="n">labels</span><span class="p">):</span>
+</span><span id="label_to_id-105"><a href="#label_to_id-105"><span class="linenos">105</span></a>        <span class="k">return</span> <span class="n">_to_id</span><span class="p">(</span><span class="n">labels</span><span class="p">,</span> <span class="n">lookup</span><span class="p">)</span>  <span class="c1"># type: ignore[arg-type]</span>
+</span><span id="label_to_id-106"><a href="#label_to_id-106"><span class="linenos">106</span></a>    <span class="k">return</span> <span class="p">[</span><span class="n">_to_id</span><span class="p">(</span><span class="n">lbl</span><span class="p">,</span> <span class="n">lookup</span><span class="p">)</span> <span class="k">for</span> <span class="n">lbl</span> <span class="ow">in</span> <span class="n">labels</span><span class="p">]</span>  <span class="c1"># type: ignore[union-attr]</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Convert species/calltype label(s) into canonical integer ID(s).</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>labels:</strong>  Single label (<code>str</code> or <code>int</code>), sequence of labels, <code>(species, calltype)</code>
+tuple, or sequence of <code>(species, calltype)</code> pairs (when <code>task="both"</code>).</li>
+<li><strong>task:</strong>  <code>"species"</code>, <code>"calltype"</code>, <code>"both"</code>, or <code>("species", "calltype")</code>.
+Defaults to <code>"species"</code>.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>int | list[int] | tuple[int, int] | list[tuple[int, int]]: Canonical integer ID(s)
+      matching the input shape (<code>int</code>/<code>list[int]</code> for single tasks, <code>(sp_id, ct_id)</code>
+      or <code>list[tuple[int, int]]</code> for <code>"both"</code>).</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="id_to_label">
+                            <input id="id_to_label-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">id_to_label</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ids</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">numpy</span><span class="o">.</span><span class="n">integer</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">numpy</span><span class="o">.</span><span class="n">integer</span><span class="p">]],</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">numpy</span><span class="o">.</span><span class="n">integer</span><span class="p">],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">numpy</span><span class="o">.</span><span class="n">integer</span><span class="p">]]]]</span>,</span><span class="param">	<span class="n">task</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="s1">'species'</span></span><span class="return-annotation">) -> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span>:</span></span>
+
+                <label class="view-source-button" for="id_to_label-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#id_to_label"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="id_to_label-109"><a href="#id_to_label-109"><span class="linenos">109</span></a><span class="k">def</span><span class="w"> </span><span class="nf">id_to_label</span><span class="p">(</span>
+</span><span id="id_to_label-110"><a href="#id_to_label-110"><span class="linenos">110</span></a>    <span class="n">ids</span><span class="p">:</span> <span class="n">IdInput</span><span class="p">,</span>
+</span><span id="id_to_label-111"><a href="#id_to_label-111"><span class="linenos">111</span></a>    <span class="n">task</span><span class="p">:</span> <span class="n">TaskArg</span> <span class="o">=</span> <span class="s2">"species"</span><span class="p">,</span>
+</span><span id="id_to_label-112"><a href="#id_to_label-112"><span class="linenos">112</span></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]:</span>
+</span><span id="id_to_label-113"><a href="#id_to_label-113"><span class="linenos">113</span></a><span class="w">    </span><span class="sd">"""Convert canonical integer ID(s) back into species/calltype label name(s).</span>
+</span><span id="id_to_label-114"><a href="#id_to_label-114"><span class="linenos">114</span></a>
+</span><span id="id_to_label-115"><a href="#id_to_label-115"><span class="linenos">115</span></a><span class="sd">    Args:</span>
+</span><span id="id_to_label-116"><a href="#id_to_label-116"><span class="linenos">116</span></a><span class="sd">        ids: Single integer ID (or 0D array/tensor), sequence / 1D array / 1D tensor of IDs,</span>
+</span><span id="id_to_label-117"><a href="#id_to_label-117"><span class="linenos">117</span></a><span class="sd">            `(sp_id, ct_id)` pair, or sequence / 2D `(N, 2)` array of pairs (`task="both"`).</span>
+</span><span id="id_to_label-118"><a href="#id_to_label-118"><span class="linenos">118</span></a><span class="sd">        task: `"species"`, `"calltype"`, `"both"`, or `("species", "calltype")`.</span>
+</span><span id="id_to_label-119"><a href="#id_to_label-119"><span class="linenos">119</span></a><span class="sd">            Defaults to `"species"`.</span>
+</span><span id="id_to_label-120"><a href="#id_to_label-120"><span class="linenos">120</span></a>
+</span><span id="id_to_label-121"><a href="#id_to_label-121"><span class="linenos">121</span></a><span class="sd">    Returns:</span>
+</span><span id="id_to_label-122"><a href="#id_to_label-122"><span class="linenos">122</span></a><span class="sd">        str | list[str] | tuple[str, str] | list[tuple[str, str]]: Label name(s) matching</span>
+</span><span id="id_to_label-123"><a href="#id_to_label-123"><span class="linenos">123</span></a><span class="sd">            the input shape.</span>
+</span><span id="id_to_label-124"><a href="#id_to_label-124"><span class="linenos">124</span></a><span class="sd">    """</span>
+</span><span id="id_to_label-125"><a href="#id_to_label-125"><span class="linenos">125</span></a>    <span class="n">resolved</span> <span class="o">=</span> <span class="n">normalize_task</span><span class="p">(</span><span class="n">task</span><span class="p">)</span>
+</span><span id="id_to_label-126"><a href="#id_to_label-126"><span class="linenos">126</span></a>    <span class="k">if</span> <span class="n">resolved</span> <span class="o">==</span> <span class="s2">"both"</span><span class="p">:</span>
+</span><span id="id_to_label-127"><a href="#id_to_label-127"><span class="linenos">127</span></a>        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ids</span><span class="p">,</span> <span class="p">(</span><span class="nb">tuple</span><span class="p">,</span> <span class="nb">list</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">))</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">ids</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span> <span class="ow">and</span> <span class="n">_is_int_like</span><span class="p">(</span><span class="n">ids</span><span class="p">[</span><span class="mi">0</span><span class="p">]):</span>
+</span><span id="id_to_label-128"><a href="#id_to_label-128"><span class="linenos">128</span></a>            <span class="k">return</span> <span class="n">CLASSES</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">ids</span><span class="p">[</span><span class="mi">0</span><span class="p">])],</span> <span class="n">CALL_TYPES</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">ids</span><span class="p">[</span><span class="mi">1</span><span class="p">])]</span>
+</span><span id="id_to_label-129"><a href="#id_to_label-129"><span class="linenos">129</span></a>        <span class="k">return</span> <span class="p">[(</span><span class="n">CLASSES</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">sp</span><span class="p">)],</span> <span class="n">CALL_TYPES</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">ct</span><span class="p">)])</span> <span class="k">for</span> <span class="n">sp</span><span class="p">,</span> <span class="n">ct</span> <span class="ow">in</span> <span class="n">ids</span><span class="p">]</span>  <span class="c1"># type: ignore[misc]</span>
+</span><span id="id_to_label-130"><a href="#id_to_label-130"><span class="linenos">130</span></a>
+</span><span id="id_to_label-131"><a href="#id_to_label-131"><span class="linenos">131</span></a>    <span class="n">names</span> <span class="o">=</span> <span class="n">CLASSES</span> <span class="k">if</span> <span class="n">resolved</span> <span class="o">==</span> <span class="s2">"species"</span> <span class="k">else</span> <span class="n">CALL_TYPES</span>
+</span><span id="id_to_label-132"><a href="#id_to_label-132"><span class="linenos">132</span></a>    <span class="k">if</span> <span class="n">_is_int_like</span><span class="p">(</span><span class="n">ids</span><span class="p">):</span>
+</span><span id="id_to_label-133"><a href="#id_to_label-133"><span class="linenos">133</span></a>        <span class="k">return</span> <span class="n">names</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">ids</span><span class="p">)]</span>  <span class="c1"># type: ignore[arg-type]</span>
+</span><span id="id_to_label-134"><a href="#id_to_label-134"><span class="linenos">134</span></a>    <span class="k">return</span> <span class="p">[</span><span class="n">names</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">i</span><span class="p">)]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">ids</span><span class="p">]</span>  <span class="c1"># type: ignore[union-attr]</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Convert canonical integer ID(s) back into species/calltype label name(s).</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>ids:</strong>  Single integer ID (or 0D array/tensor), sequence / 1D array / 1D tensor of IDs,
+<code>(sp_id, ct_id)</code> pair, or sequence / 2D <code>(N, 2)</code> array of pairs (<code>task="both"</code>).</li>
+<li><strong>task:</strong>  <code>"species"</code>, <code>"calltype"</code>, <code>"both"</code>, or <code>("species", "calltype")</code>.
+Defaults to <code>"species"</code>.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>str | list[str] | tuple[str, str] | list[tuple[str, str]]: Label name(s) matching
+      the input shape.</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="is_valid_label">
+                            <input id="is_valid_label-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">is_valid_label</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">label</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">task</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="s1">'species'</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+                <label class="view-source-button" for="is_valid_label-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#is_valid_label"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="is_valid_label-137"><a href="#is_valid_label-137"><span class="linenos">137</span></a><span class="k">def</span><span class="w"> </span><span class="nf">is_valid_label</span><span class="p">(</span><span class="n">label</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">task</span><span class="p">:</span> <span class="n">TaskArg</span> <span class="o">=</span> <span class="s2">"species"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+</span><span id="is_valid_label-138"><a href="#is_valid_label-138"><span class="linenos">138</span></a><span class="w">    </span><span class="sd">"""Check whether `label` is a known canonical class name (or `(species, calltype)` pair).</span>
+</span><span id="is_valid_label-139"><a href="#is_valid_label-139"><span class="linenos">139</span></a>
+</span><span id="is_valid_label-140"><a href="#is_valid_label-140"><span class="linenos">140</span></a><span class="sd">    Args:</span>
+</span><span id="is_valid_label-141"><a href="#is_valid_label-141"><span class="linenos">141</span></a><span class="sd">        label: Candidate string class name, or `(species, calltype)` 2-tuple when `task="both"`.</span>
+</span><span id="is_valid_label-142"><a href="#is_valid_label-142"><span class="linenos">142</span></a><span class="sd">        task: `"species"`, `"calltype"`, `"both"`, or `("species", "calltype")`.</span>
+</span><span id="is_valid_label-143"><a href="#is_valid_label-143"><span class="linenos">143</span></a><span class="sd">            Defaults to `"species"`.</span>
+</span><span id="is_valid_label-144"><a href="#is_valid_label-144"><span class="linenos">144</span></a>
+</span><span id="is_valid_label-145"><a href="#is_valid_label-145"><span class="linenos">145</span></a><span class="sd">    Returns:</span>
+</span><span id="is_valid_label-146"><a href="#is_valid_label-146"><span class="linenos">146</span></a><span class="sd">        bool: `True` if `label` belongs to the canonical vocabulary for `task`.</span>
+</span><span id="is_valid_label-147"><a href="#is_valid_label-147"><span class="linenos">147</span></a><span class="sd">    """</span>
+</span><span id="is_valid_label-148"><a href="#is_valid_label-148"><span class="linenos">148</span></a>    <span class="n">resolved</span> <span class="o">=</span> <span class="n">normalize_task</span><span class="p">(</span><span class="n">task</span><span class="p">)</span>
+</span><span id="is_valid_label-149"><a href="#is_valid_label-149"><span class="linenos">149</span></a>    <span class="k">if</span> <span class="n">resolved</span> <span class="o">==</span> <span class="s2">"both"</span><span class="p">:</span>
+</span><span id="is_valid_label-150"><a href="#is_valid_label-150"><span class="linenos">150</span></a>        <span class="k">return</span> <span class="p">(</span>
+</span><span id="is_valid_label-151"><a href="#is_valid_label-151"><span class="linenos">151</span></a>            <span class="nb">isinstance</span><span class="p">(</span><span class="n">label</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)</span>
+</span><span id="is_valid_label-152"><a href="#is_valid_label-152"><span class="linenos">152</span></a>            <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">label</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span>
+</span><span id="is_valid_label-153"><a href="#is_valid_label-153"><span class="linenos">153</span></a>            <span class="ow">and</span> <span class="n">label</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">in</span> <span class="n">_SPECIES_TO_ID</span>
+</span><span id="is_valid_label-154"><a href="#is_valid_label-154"><span class="linenos">154</span></a>            <span class="ow">and</span> <span class="n">label</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="ow">in</span> <span class="n">_CALLTYPE_TO_ID</span>
+</span><span id="is_valid_label-155"><a href="#is_valid_label-155"><span class="linenos">155</span></a>        <span class="p">)</span>
+</span><span id="is_valid_label-156"><a href="#is_valid_label-156"><span class="linenos">156</span></a>    <span class="n">lookup</span> <span class="o">=</span> <span class="n">_SPECIES_TO_ID</span> <span class="k">if</span> <span class="n">resolved</span> <span class="o">==</span> <span class="s2">"species"</span> <span class="k">else</span> <span class="n">_CALLTYPE_TO_ID</span>
+</span><span id="is_valid_label-157"><a href="#is_valid_label-157"><span class="linenos">157</span></a>    <span class="k">return</span> <span class="n">label</span> <span class="ow">in</span> <span class="n">lookup</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Check whether <code>label</code> is a known canonical class name (or <code>(species, calltype)</code> pair).</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>label:</strong>  Candidate string class name, or <code>(species, calltype)</code> 2-tuple when <code>task="both"</code>.</li>
+<li><strong>task:</strong>  <code>"species"</code>, <code>"calltype"</code>, <code>"both"</code>, or <code>("species", "calltype")</code>.
+Defaults to <code>"species"</code>.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>bool: <code>True</code> if <code>label</code> belongs to the canonical vocabulary for <code>task</code>.</p>
+</blockquote>
+</div>
+
 
                 </section>
                 <section id="load_dict_config">
@@ -909,7 +1237,7 @@ or a <code>(waveform, sr)</code> <code><a href="#AudioTuple">AudioTuple</a></cod
 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">apply_cosine_edge_fade</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">wav</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">sr</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">call_start</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">call_end</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">fade_sec</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span>,</span><span class="param">	<span class="n">core_pad_sec</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span></span><span class="return-annotation">) -> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>:</span></span>
+        <span class="name">apply_cosine_edge_fade</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">wav</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">sr</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">call_start</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">call_end</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">fade_sec</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span>,</span><span class="param">	<span class="n">core_pad_sec</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span>,</span><span class="param">	<span class="n">fade_truncated_end</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>:</span></span>
 
                 <label class="view-source-button" for="apply_cosine_edge_fade-view-source"><span>View Source</span></label>
 
@@ -923,24 +1251,38 @@ or a <code>(waveform, sr)</code> <code><a href="#AudioTuple">AudioTuple</a></cod
 </span><span id="apply_cosine_edge_fade-245"><a href="#apply_cosine_edge_fade-245"><span class="linenos">245</span></a>    <span class="o">*</span><span class="p">,</span>
 </span><span id="apply_cosine_edge_fade-246"><a href="#apply_cosine_edge_fade-246"><span class="linenos">246</span></a>    <span class="n">fade_sec</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span><span class="p">,</span>
 </span><span id="apply_cosine_edge_fade-247"><a href="#apply_cosine_edge_fade-247"><span class="linenos">247</span></a>    <span class="n">core_pad_sec</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span><span class="p">,</span>
-</span><span id="apply_cosine_edge_fade-248"><a href="#apply_cosine_edge_fade-248"><span class="linenos">248</span></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
-</span><span id="apply_cosine_edge_fade-249"><a href="#apply_cosine_edge_fade-249"><span class="linenos">249</span></a><span class="w">    </span><span class="sd">"""Keep full gain inside `[call_start - core_pad, call_end + core_pad]`, then cosine-fade edges.</span>
-</span><span id="apply_cosine_edge_fade-250"><a href="#apply_cosine_edge_fade-250"><span class="linenos">250</span></a>
-</span><span id="apply_cosine_edge_fade-251"><a href="#apply_cosine_edge_fade-251"><span class="linenos">251</span></a><span class="sd">    Prevents step discontinuities when `encode.py` zero-pads shorter clips up to `max_sec`.</span>
-</span><span id="apply_cosine_edge_fade-252"><a href="#apply_cosine_edge_fade-252"><span class="linenos">252</span></a><span class="sd">    Adapted from `external/bio-acoustics-main/sound_isolation/make_sep_clips2.py`.</span>
-</span><span id="apply_cosine_edge_fade-253"><a href="#apply_cosine_edge_fade-253"><span class="linenos">253</span></a><span class="sd">    """</span>
-</span><span id="apply_cosine_edge_fade-254"><a href="#apply_cosine_edge_fade-254"><span class="linenos">254</span></a>    <span class="k">if</span> <span class="n">fade_sec</span> <span class="o">&lt;=</span> <span class="mf">0.0</span> <span class="ow">or</span> <span class="n">wav</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-</span><span id="apply_cosine_edge_fade-255"><a href="#apply_cosine_edge_fade-255"><span class="linenos">255</span></a>        <span class="k">return</span> <span class="n">wav</span>
-</span><span id="apply_cosine_edge_fade-256"><a href="#apply_cosine_edge_fade-256"><span class="linenos">256</span></a>    <span class="n">k</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">core_pad_sec</span> <span class="o">*</span> <span class="n">sr</span><span class="p">))</span>
-</span><span id="apply_cosine_edge_fade-257"><a href="#apply_cosine_edge_fade-257"><span class="linenos">257</span></a>    <span class="n">f</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">fade_sec</span> <span class="o">*</span> <span class="n">sr</span><span class="p">)))</span>
-</span><span id="apply_cosine_edge_fade-258"><a href="#apply_cosine_edge_fade-258"><span class="linenos">258</span></a>    <span class="n">idx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">wav</span><span class="p">))</span>
-</span><span id="apply_cosine_edge_fade-259"><a href="#apply_cosine_edge_fade-259"><span class="linenos">259</span></a>    <span class="n">dist</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">((</span><span class="n">call_start</span> <span class="o">-</span> <span class="n">k</span><span class="p">)</span> <span class="o">-</span> <span class="n">idx</span><span class="p">,</span> <span class="n">idx</span> <span class="o">-</span> <span class="p">(</span><span class="n">call_end</span> <span class="o">+</span> <span class="n">k</span><span class="p">)),</span> <span class="mi">0</span><span class="p">)</span>
-</span><span id="apply_cosine_edge_fade-260"><a href="#apply_cosine_edge_fade-260"><span class="linenos">260</span></a>    <span class="n">gain</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">dist</span> <span class="o">&gt;=</span> <span class="n">f</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">*</span> <span class="n">dist</span> <span class="o">/</span> <span class="n">f</span><span class="p">)))</span>
-</span><span id="apply_cosine_edge_fade-261"><a href="#apply_cosine_edge_fade-261"><span class="linenos">261</span></a>    <span class="k">return</span> <span class="p">(</span><span class="n">wav</span> <span class="o">*</span> <span class="n">gain</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="apply_cosine_edge_fade-248"><a href="#apply_cosine_edge_fade-248"><span class="linenos">248</span></a>    <span class="n">fade_truncated_end</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+</span><span id="apply_cosine_edge_fade-249"><a href="#apply_cosine_edge_fade-249"><span class="linenos">249</span></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+</span><span id="apply_cosine_edge_fade-250"><a href="#apply_cosine_edge_fade-250"><span class="linenos">250</span></a><span class="w">    </span><span class="sd">"""Keep full gain inside `[call_start - core_pad, call_end + core_pad]`, then cosine-fade edges.</span>
+</span><span id="apply_cosine_edge_fade-251"><a href="#apply_cosine_edge_fade-251"><span class="linenos">251</span></a>
+</span><span id="apply_cosine_edge_fade-252"><a href="#apply_cosine_edge_fade-252"><span class="linenos">252</span></a><span class="sd">    If the clip was capped at `max_dur` inside the call (`call_end &gt;= len(wav)`) and</span>
+</span><span id="apply_cosine_edge_fade-253"><a href="#apply_cosine_edge_fade-253"><span class="linenos">253</span></a><span class="sd">    `fade_truncated_end=True`, applies a short trailing cosine fade-out so truncated clips</span>
+</span><span id="apply_cosine_edge_fade-254"><a href="#apply_cosine_edge_fade-254"><span class="linenos">254</span></a><span class="sd">    do not end with a hard step click.</span>
+</span><span id="apply_cosine_edge_fade-255"><a href="#apply_cosine_edge_fade-255"><span class="linenos">255</span></a>
+</span><span id="apply_cosine_edge_fade-256"><a href="#apply_cosine_edge_fade-256"><span class="linenos">256</span></a><span class="sd">    Prevents step discontinuities when `encode.py` zero-pads shorter clips up to `max_sec`.</span>
+</span><span id="apply_cosine_edge_fade-257"><a href="#apply_cosine_edge_fade-257"><span class="linenos">257</span></a><span class="sd">    Adapted from `external/bio-acoustics-main/sound_isolation/make_sep_clips2.py`.</span>
+</span><span id="apply_cosine_edge_fade-258"><a href="#apply_cosine_edge_fade-258"><span class="linenos">258</span></a><span class="sd">    """</span>
+</span><span id="apply_cosine_edge_fade-259"><a href="#apply_cosine_edge_fade-259"><span class="linenos">259</span></a>    <span class="k">if</span> <span class="n">fade_sec</span> <span class="o">&lt;=</span> <span class="mf">0.0</span> <span class="ow">or</span> <span class="n">wav</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+</span><span id="apply_cosine_edge_fade-260"><a href="#apply_cosine_edge_fade-260"><span class="linenos">260</span></a>        <span class="k">return</span> <span class="n">wav</span>
+</span><span id="apply_cosine_edge_fade-261"><a href="#apply_cosine_edge_fade-261"><span class="linenos">261</span></a>    <span class="n">k</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">core_pad_sec</span> <span class="o">*</span> <span class="n">sr</span><span class="p">))</span>
+</span><span id="apply_cosine_edge_fade-262"><a href="#apply_cosine_edge_fade-262"><span class="linenos">262</span></a>    <span class="n">f</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">fade_sec</span> <span class="o">*</span> <span class="n">sr</span><span class="p">)))</span>
+</span><span id="apply_cosine_edge_fade-263"><a href="#apply_cosine_edge_fade-263"><span class="linenos">263</span></a>    <span class="n">idx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">wav</span><span class="p">))</span>
+</span><span id="apply_cosine_edge_fade-264"><a href="#apply_cosine_edge_fade-264"><span class="linenos">264</span></a>    <span class="n">dist</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">((</span><span class="n">call_start</span> <span class="o">-</span> <span class="n">k</span><span class="p">)</span> <span class="o">-</span> <span class="n">idx</span><span class="p">,</span> <span class="n">idx</span> <span class="o">-</span> <span class="p">(</span><span class="n">call_end</span> <span class="o">+</span> <span class="n">k</span><span class="p">)),</span> <span class="mi">0</span><span class="p">)</span>
+</span><span id="apply_cosine_edge_fade-265"><a href="#apply_cosine_edge_fade-265"><span class="linenos">265</span></a>    <span class="n">gain</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">dist</span> <span class="o">&gt;=</span> <span class="n">f</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">*</span> <span class="n">dist</span> <span class="o">/</span> <span class="n">f</span><span class="p">)))</span>
+</span><span id="apply_cosine_edge_fade-266"><a href="#apply_cosine_edge_fade-266"><span class="linenos">266</span></a>    <span class="k">if</span> <span class="n">fade_truncated_end</span> <span class="ow">and</span> <span class="n">call_end</span> <span class="o">+</span> <span class="n">k</span> <span class="o">&gt;=</span> <span class="nb">len</span><span class="p">(</span><span class="n">wav</span><span class="p">):</span>
+</span><span id="apply_cosine_edge_fade-267"><a href="#apply_cosine_edge_fade-267"><span class="linenos">267</span></a>        <span class="n">tail_f</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">wav</span><span class="p">)</span> <span class="o">//</span> <span class="mi">4</span><span class="p">))</span>
+</span><span id="apply_cosine_edge_fade-268"><a href="#apply_cosine_edge_fade-268"><span class="linenos">268</span></a>        <span class="n">tail_gain</span> <span class="o">=</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">tail_f</span><span class="p">,</span> <span class="n">endpoint</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>
+</span><span id="apply_cosine_edge_fade-269"><a href="#apply_cosine_edge_fade-269"><span class="linenos">269</span></a>        <span class="n">gain</span> <span class="o">=</span> <span class="n">gain</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+</span><span id="apply_cosine_edge_fade-270"><a href="#apply_cosine_edge_fade-270"><span class="linenos">270</span></a>        <span class="n">gain</span><span class="p">[</span><span class="o">-</span><span class="n">tail_f</span><span class="p">:]</span> <span class="o">*=</span> <span class="n">tail_gain</span>
+</span><span id="apply_cosine_edge_fade-271"><a href="#apply_cosine_edge_fade-271"><span class="linenos">271</span></a>    <span class="k">return</span> <span class="p">(</span><span class="n">wav</span> <span class="o">*</span> <span class="n">gain</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </span></pre></div>
 
 
             <div class="docstring"><p>Keep full gain inside <code>[call_start - core_pad, call_end + core_pad]</code>, then cosine-fade edges.</p>
+
+<p>If the clip was capped at <code>max_dur</code> inside the call (<code>call_end &gt;= len(wav)</code>) and
+<code>fade_truncated_end=True</code>, applies a short trailing cosine fade-out so truncated clips
+do not end with a hard step click.</p>
 
 <p>Prevents step discontinuities when <code>encode.py</code> zero-pads shorter clips up to <code>max_sec</code>.
 Adapted from <code>external/bio-acoustics-main/sound_isolation/make_sep_clips2.py</code>.</p>

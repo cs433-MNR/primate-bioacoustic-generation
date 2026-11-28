@@ -10,7 +10,7 @@ codec: dac
 codec_kwargs:
   model_type: 24khz
 
-clips_dir: data/clips_denoised_075
+clips_dir: data/clips_mixit
 delimiter: ";"
 cache: data/latents/latents_dac.pt
 max_sec: 3.0

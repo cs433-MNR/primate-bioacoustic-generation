@@ -3,7 +3,7 @@
 # Usage:
 #   uv run python src/dataset/extract_mixit.py
 #   uv run python src/dataset/extract_mixit.py postfilter=true fade_sec=0.1
-#   uv run python src/dataset/extract_mixit.py fallback_species=[] min_keep_db=null
+#   uv run python src/dataset/extract_mixit.py max_dur=10.0 min_groups_per_pair=3
 
 device: auto
 
@@ -13,19 +13,21 @@ delimiter: ";"
 
 out_dir: data/clips_mixit
 out_raw: data/clips_raw
-save_raw: false
+save_raw: true
 
-# Pretrained MixITSeparator settings (taiprimates.separation)
+# Pretrained MixITSeparator settings (taiprimates.separation, native 22,050 Hz)
 model_name: tai-primates-m8
 window_sec: 4.0
 postfilter: true
 union_db: 12.0
 min_score: 3.0
 
-# Clip formatting tailored for encode.py -> CachedLatentDataset -> DiT
+# Clip formatting: store full calls up to 10.0s (with raw_duration recorded in index.csv)
+# so Stable Audio / TangoFlux / F5-TTS get variable-length audio and SmallAudioDiT / encode.py
+# can apply its own crop/pad window (max_sec=3.0). Set max_dur <= 0 for uncapped extraction.
 call_pad: 0.2
 fade_sec: 0.1
-max_dur: 3.0
+max_dur: 10.0
 target_sr: 22050
 peak_norm: 0.9
 
@@ -35,13 +37,23 @@ fallback_species:
 min_keep_db: -20.0
 fallback_prop_decrease: 0.75
 
-# Automatic train/val/test split (identical seed & raw_file grouping as extract_denoise.yaml)
+# Canonical train/val/test split (identical settings & manifest as extract_denoise.yaml)
+# - Grouping by `source_file` keeps every vocal bout atomic (no within-bout leakage) while
+#   allowing `Badius / Alarm` (3 sequences) to populate train/val/test.
+# - Only the degenerate 2-clip and 4-clip pairs are marked split="excluded".
 create_splits: true
 train_ratio: 0.70
 val_ratio: 0.15
 test_ratio: 0.15
-group_col: raw_file
+group_col: source_file
 seed: 42
+min_groups_per_pair: 0
+min_clips_per_pair: 0
+exclude_pairs:
+  - [Petaurista, Contact]
+  - [Badius, Contact]
+split_restarts: 32
+manifest_csv: data/canonical_splits_v1.csv
 
 hydra:
   run:

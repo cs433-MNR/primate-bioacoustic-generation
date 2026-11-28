@@ -4,9 +4,9 @@ Configured via Hydra (`configs/dit.yaml`) and uses the shared `src/monitoring/` 
 for Weights & Biases metric and audio preview logging.
 
 Example CLI usage (Hydra):
-    python src/dit/train.py
-    python src/dit/train.py wandb.enabled=true train.epochs=300
-    python src/dit/train.py --config-name custom_dit
+    python src/dit/trainer.py
+    python src/dit/trainer.py wandb.enabled=true train.epochs=300
+    python src/dit/trainer.py --config-name custom_dit
 """
 
 import copy
@@ -104,9 +104,22 @@ def train(cfg: ConfigSource) -> Path:
         dataset = CachedLatentDataset(cache_path, split=None)
         val_dataset = None
 
-    loader = make_balanced_loader(dataset, batch_size)
+    sampler_alpha = float(train_cfg.get("sampler_alpha", 0.5))
+    sampler_min_count = int(train_cfg.get("sampler_min_count", 10))
+    cfg_num_workers = train_cfg.get("num_workers", None)
+    num_workers = int(cfg_num_workers) if cfg_num_workers is not None else (2 if dev == "cuda" else 0)
+    pin_memory = dev == "cuda"
+
+    loader = make_balanced_loader(
+        dataset,
+        batch_size,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+        min_count=sampler_min_count,
+        alpha=sampler_alpha,
+    )
     val_loader = (
-        make_eval_loader(val_dataset, batch_size)
+        make_eval_loader(val_dataset, batch_size, num_workers=num_workers, pin_memory=pin_memory)
         if val_dataset is not None and len(val_dataset) > 0
         else None
     )
@@ -115,6 +128,12 @@ def train(cfg: ConfigSource) -> Path:
     d_model = int(model_cfg.d_model)
     n_layers = int(model_cfg.n_layers)
     n_heads = int(model_cfg.n_heads)
+    if d_lat > d_model:
+        print(
+            f"Warning: codec latent dim d_lat={d_lat} exceeds model.d_model={d_model} "
+            f"(bottleneck ratio {d_lat / d_model:.1f}x). For high-dim codecs like DAC (d_lat=1024), "
+            f"consider raising model.d_model (e.g., d_model=512, n_heads=8)."
+        )
 
     arch_cfg = dict(
         d_lat=d_lat,
@@ -163,6 +182,7 @@ def train(cfg: ConfigSource) -> Path:
     )
 
     ckpt_path = Path(train_cfg.ckpt)
+    last_ckpt_path = ckpt_path.with_name(f"{ckpt_path.stem}_last{ckpt_path.suffix}")
     ckpt_path.parent.mkdir(parents=True, exist_ok=True)
     best_loss = float("inf")
 
@@ -171,6 +191,7 @@ def train(cfg: ConfigSource) -> Path:
         "codec": dataset.codec_name,
         "codec_sr": dataset.codec_sr,
         "codec_stride": dataset.codec_stride,
+        "codec_kwargs": dataset.codec_kwargs,
         "max_frames": dataset.max_frames,
         "n_params": n_params,
         "n_clips": len(dataset),
@@ -181,13 +202,15 @@ def train(cfg: ConfigSource) -> Path:
         "lr": lr,
         "cfg_drop": cfg_drop,
         "ema_decay": ema_decay,
+        "sampler_alpha": sampler_alpha,
+        "sampler_min_count": sampler_min_count,
     }
     default_run_name = f"dit-{dataset.codec_name}-d{d_model}-l{n_layers}"
 
     with WandbMonitor(wandb_cfg, run_config=run_meta, default_run_name=default_run_name) as monitor:
         preview_codec = None
         if monitor.active and monitor.sample_every > 0:
-            preview_codec = load_codec(dataset.codec_name, device=dev)
+            preview_codec = load_codec(dataset.codec_name, device=dev, **dataset.codec_kwargs)
 
         for epoch in range(1, epochs + 1):
             t0 = time.time()
@@ -237,13 +260,13 @@ def train(cfg: ConfigSource) -> Path:
                     f"gnorm={avg_gnorm:.3f} | lr={cur_lr:.2e} | {epoch_sec:.1f}s"
                 )
 
-            if improved or epoch % save_every == 0:
-                if improved:
-                    best_loss = tracked_loss
+            save_periodic = save_every > 0 and (epoch % save_every == 0 or epoch == epochs)
+            if improved or save_periodic:
                 ckpt_payload = {
                     "codec": dataset.codec_name,
                     "codec_sr": dataset.codec_sr,
                     "codec_stride": dataset.codec_stride,
+                    "codec_kwargs": dataset.codec_kwargs,
                     "max_frames": dataset.max_frames,
                     "cfg": arch_cfg,
                     "model": model.state_dict(),
@@ -255,7 +278,11 @@ def train(cfg: ConfigSource) -> Path:
                 }
                 if val_loss is not None:
                     ckpt_payload["val_loss"] = val_loss
-                torch.save(ckpt_payload, ckpt_path)
+                if improved:
+                    best_loss = tracked_loss
+                    torch.save(ckpt_payload, ckpt_path)
+                if save_periodic:
+                    torch.save(ckpt_payload, last_ckpt_path)
 
             metrics = {
                 "train/loss": avg_loss,
@@ -274,9 +301,13 @@ def train(cfg: ConfigSource) -> Path:
                 monitor.log_audio_previews(
                     sample_latent_fn=lambda sp_t, ct_t: sample_ode(
                         ema_model,
-                        shape=(1, dataset.max_frames, d_lat),
+                        shape=(
+                            1,
+                            dataset.median_frames_for_pair(int(sp_t.item()), int(ct_t.item())),
+                            d_lat,
+                        ),
                         species=sp_t,
-                        call_type=ct_t,
+                        calltype=ct_t,
                         steps=monitor.preview_steps,
                         cfg_species=monitor.preview_cfg_species,
                         cfg_call=monitor.preview_cfg_call,
@@ -290,7 +321,10 @@ def train(cfg: ConfigSource) -> Path:
                     step=epoch,
                 )
 
-    print(f"Training done. Best loss={best_loss:.5f}. Checkpoint saved to {ckpt_path}")
+    print(
+        f"Training done. Best loss={best_loss:.5f}. "
+        f"Best checkpoint: {ckpt_path} | Last checkpoint: {last_ckpt_path}"
+    )
     return ckpt_path
 
 

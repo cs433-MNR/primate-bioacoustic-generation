@@ -80,7 +80,7 @@ python src/dataset/extract_denoise.py
 
 The default configuration returns a dataset called `clips_denoised_075` in `data/` according to the configuration in[`config/dataset/extract_denoised`](./configs/dataset/extract_denoise.yaml).
 
-Note that it creates already train, test and validation splits (as a column in the CSV) according to stratified greedy deficit assignment, such that all `(species, call_type)` are represented in each split of the dataset.
+Note that it creates already train, test and validation splits (as a column in the CSV) according to stratified greedy deficit assignment, such that all `(species, calltype)` are represented in each split of the dataset.
 
 Refer to [docs/dataset.md](./docs/dataset.md) for more information.
 

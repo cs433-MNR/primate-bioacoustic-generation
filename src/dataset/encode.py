@@ -33,9 +33,16 @@ from omegaconf import DictConfig
 from tqdm import tqdm
 
 from codec import SUPPORTED_CODECS, encode_audio, load_codec
-from common.constants import CALL_TYPES, CLASSES
-from dataset.split import SPLIT_TO_ID, VALID_SPLITS, assign_splits, resolve_row_path
+from dataset.split import (
+    EXCLUDED_SPLIT,
+    SPLIT_TO_ID,
+    VALID_SPLITS,
+    assign_splits,
+    resolve_clip_id,
+    resolve_row_path,
+)
 from utils.audio import load_audio
+from utils.labels import is_valid_label, label_to_id
 from utils.types import ConfigSource, PathLike
 from utils.utils import load_config_section, pick_config, resolve_device
 
@@ -64,17 +71,17 @@ _CLI_FLAGS = {
 
 
 def _round_robin_by_species(
-    items: List[Tuple[Path, str, str, str]],
+    items: List[Tuple[Path, str, str, str, str, str]],
     limit: int,
     rng: random.Random,
-) -> List[Tuple[Path, str, str, str]]:
+) -> List[Tuple[Path, str, str, str, str, str]]:
     """Sample up to `limit` items round-robin across species in deterministic order."""
     if limit <= 0 or not items:
         return []
     if len(items) <= limit:
         return list(items)
 
-    by_species: Dict[str, List[Tuple[Path, str, str, str]]] = defaultdict(list)
+    by_species: Dict[str, List[Tuple[Path, str, str, str, str, str]]] = defaultdict(list)
     for item in items:
         by_species[item[1]].append(item)
 
@@ -84,7 +91,7 @@ def _round_robin_by_species(
         rng.shuffle(sp_items)
         buckets.append(sp_items)
 
-    selected: List[Tuple[Path, str, str, str]] = []
+    selected: List[Tuple[Path, str, str, str, str, str]] = []
     idx = 0
     while len(selected) < limit:
         added = False
@@ -106,7 +113,7 @@ def _collect_valid_clips(
     test_ratio: float = 0.15,
     group_by_source: bool = True,
     delimiter: Optional[str] = None,
-) -> List[Tuple[Path, str, str, str]]:
+) -> List[Tuple[Path, str, str, str, str, str]]:
     """Read `clips_dir/index.csv`, attach splits, and optionally sample a stratified subset.
 
     If `index.csv` already has a populated `split` column (`train`/`val`/`test`), those
@@ -128,8 +135,11 @@ def _collect_valid_clips(
             delim = ";" if header.count(";") >= header.count(",") else ","
         for row in csv.DictReader(f, delimiter=delim):
             sp = (row.get("species") or "").strip()
-            ct = (row.get("call_type") or "").strip()
-            if sp not in CLASSES or ct not in CALL_TYPES:
+            ct = (row.get("calltype") or "").strip()
+            if not is_valid_label((sp, ct), "both"):
+                continue
+            row_split = (row.get("split") or "").strip().lower()
+            if row_split == EXCLUDED_SPLIT:
                 continue
             raw_path = resolve_row_path(row)
             if raw_path is None:
@@ -140,7 +150,7 @@ def _collect_valid_clips(
             if wav_path.exists():
                 valid_rows.append(row)
                 valid_paths.append(wav_path)
-                raw_splits.append((row.get("split") or "").strip().lower()) # check if there is already a split column
+                raw_splits.append(row_split) # check if there is already a split column
 
     if not valid_rows:
         return []
@@ -163,17 +173,20 @@ def _collect_valid_clips(
             f"seed={seed}). Run `python src/dataset/split.py --clips_dir {clips_dir}` to persist them."
         )
 
-    valid: List[Tuple[Path, str, str, str]] = [
-        (p, (r["species"]).strip(), (r["call_type"]).strip(), s)
-        for p, r, s in zip(valid_paths, valid_rows, splits)
-    ]
+    valid: List[Tuple[Path, str, str, str, str, str]] = []
+    for p, r, s in zip(valid_paths, valid_rows, splits):
+        try:
+            rel_str = p.relative_to(clips_dir).as_posix()
+        except ValueError:
+            rel_str = p.as_posix()
+        valid.append((p, (r["species"]).strip(), (r["calltype"]).strip(), s, rel_str, resolve_clip_id(r)))
 
     if max_items is None or max_items <= 0 or len(valid) <= max_items:
         return valid
 
     # Preserve split membership while sampling proportionally across splits and species
     rng = random.Random(seed)
-    by_split: Dict[str, List[Tuple[Path, str, str, str]]] = defaultdict(list)
+    by_split: Dict[str, List[Tuple[Path, str, str, str, str, str]]] = defaultdict(list)
     for item in valid:
         by_split[item[3]].append(item)
 
@@ -204,7 +217,7 @@ def _collect_valid_clips(
         if not added:
             break
 
-    selected: List[Tuple[Path, str, str, str]] = []
+    selected: List[Tuple[Path, str, str, str, str, str]] = []
     for s in VALID_SPLITS:
         selected.extend(_round_robin_by_species(by_split[s], quotas[s], rng))
     return selected
@@ -324,7 +337,10 @@ def encode_dataset(
         raise RuntimeError(f"No valid clips found in {resolved_clips_dir / 'index.csv'}")
 
     latents, masks, species_ids, call_ids, split_ids = [], [], [], [], []
-    for wav_path, sp, ct, split_name in tqdm(
+    rel_paths: List[str] = []
+    clip_ids: List[str] = []
+    orig_num_samples: List[int] = []
+    for wav_path, sp, ct, split_name, rel_str, cid in tqdm(
         selected_clips, desc=f"Encoding ({loaded_codec.name})", unit="clip"
     ):
         wav, _ = load_audio(
@@ -335,9 +351,10 @@ def encode_dataset(
         )
 
         wav = wav[:, :max_samp]
-        valid_frames = min(max_frames, max(1, math.ceil(wav.shape[1] / loaded_codec.stride)))
-        if wav.shape[1] < max_samp:
-            wav = F.pad(wav, (0, max_samp - wav.shape[1]))
+        n_valid_samp = int(wav.shape[1])
+        valid_frames = min(max_frames, max(1, math.ceil(n_valid_samp / loaded_codec.stride)))
+        if n_valid_samp < max_samp:
+            wav = F.pad(wav, (0, max_samp - n_valid_samp))
 
         z = encode_audio(loaded_codec, (wav, loaded_codec.sample_rate)).squeeze(0).cpu()
         z = z[:max_frames]
@@ -349,15 +366,20 @@ def encode_dataset(
 
         latents.append(z)
         masks.append(mask)
-        species_ids.append(CLASSES.index(sp))
-        call_ids.append(CALL_TYPES.index(ct))
+        sp_id, ct_id = label_to_id((sp, ct), task="both")  # type: ignore[misc]
+        species_ids.append(sp_id)
+        call_ids.append(ct_id)
         split_ids.append(SPLIT_TO_ID[split_name])
+        rel_paths.append(rel_str)
+        clip_ids.append(cid)
+        orig_num_samples.append(n_valid_samp)
 
     latents_t = torch.stack(latents)                                  # (N, T_lat, D_lat)
     masks_t = torch.stack(masks)                                      # (N, T_lat)
     species_t = torch.tensor(species_ids, dtype=torch.long)           # (N,)
     call_t = torch.tensor(call_ids, dtype=torch.long)                 # (N,)
     splits_t = torch.tensor(split_ids, dtype=torch.long)              # (N,)
+    orig_samples_t = torch.tensor(orig_num_samples, dtype=torch.long) # (N,)
 
     # Per-channel statistics over valid (non-padded) frames of the TRAIN split only
     train_frame_mask = masks_t & (splits_t == SPLIT_TO_ID["train"]).unsqueeze(1)
@@ -374,11 +396,17 @@ def encode_dataset(
             "codec": loaded_codec.name,
             "codec_sr": loaded_codec.sample_rate,
             "codec_stride": loaded_codec.stride,
+            "codec_kwargs": merged_codec_kwargs,
             "max_frames": max_frames,
+            "max_sec": float(resolved_max_sec),
+            "clips_dir": str(resolved_clips_dir),
+            "paths": rel_paths,
+            "clip_ids": clip_ids,
+            "orig_num_samples": orig_samples_t,
             "latents": latents_t,
             "masks": masks_t,
             "species": species_t,
-            "call_types": call_t,
+            "calltypes": call_t,
             "splits": splits_t,
             "split_names": list(VALID_SPLITS),
             "mean": mean,

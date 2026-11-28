@@ -1,9 +1,9 @@
 # Configuration for extracting & denoising individual primate calls from VocalSequences
 #
 # Usage:
-#   python src/dataset/extract_denoise.py
-#   python src/dataset/extract_denoise.py prop_decrease=0.85 out_denoised=data/clips_denoised_085
-#   python src/dataset/extract_denoise.py save_raw=true create_splits=true
+#   uv run python src/dataset/extract_denoise.py
+#   uv run python src/dataset/extract_denoise.py prop_decrease=0.85 out_denoised=data/clips_denoised_085
+#   uv run python src/dataset/extract_denoise.py max_dur=10.0 min_groups_per_pair=3
 
 annotations_csv: data/DataTaiNationalPark/Annotations_VocalUnits.csv
 wav_root: data/DataTaiNationalPark/VocalSequences
@@ -14,10 +14,13 @@ out_raw: data/clips_raw
 save_raw: false
 
 # Clip extraction & audio formatting
+# max_dur=10.0 preserves 99.9% of Diana Alarm and multi-crop length for Badius Copulation /
+# Polykomus Alarm; model-specific windowing (e.g., 3.0s for SmallAudioDiT) happens in encode.py
+# or each model's dataloader. Set max_dur <= 0 for uncapped extraction.
 call_pad: 0.2
 fade_sec: 0.1
 context_sec: 2.0
-max_dur: 3.0
+max_dur: 10.0
 target_sr: 22050
 peak_norm: 0.9
 
@@ -28,15 +31,23 @@ n_fft: 1024
 freq_mask_smooth_hz: 500
 time_mask_smooth_ms: 50
 
-# Automatic train/val/test split written into out_denoised/index.csv
-# Grouping by `raw_file` keeps all sequences from the same 30-min AudioMoth recording
-# in the same split to avoid background-noise leakage.
+# Canonical train/val/test split written into out_denoised/index.csv
+# - Grouping by `source_file` keeps every vocal bout atomic (no within-bout leakage) while
+#   allowing `Badius / Alarm` (3 sequences) to populate train/val/test.
+# - Only the degenerate 2-clip and 4-clip pairs are marked split="excluded".
 create_splits: true
 train_ratio: 0.70
 val_ratio: 0.15
 test_ratio: 0.15
-group_col: raw_file
+group_col: source_file
 seed: 42
+min_groups_per_pair: 0
+min_clips_per_pair: 0
+exclude_pairs:
+  - [Petaurista, Contact]
+  - [Badius, Contact]
+split_restarts: 32
+manifest_csv: data/canonical_splits_v1.csv
 
 hydra:
   run:

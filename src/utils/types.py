@@ -31,6 +31,7 @@ AudioSource = Union[PathLike, WaveformLike, AudioTuple]
 AudioBatch = Union[AudioSource, Sequence[AudioSource]]
 SampleRateArg = Union[int, Sequence[int]]
 LabelItem = Union[int, str]
+TaskArg = Union[str, Sequence[str]]
 
 __all__ = [
     "PathLike",
@@ -45,4 +46,5 @@ __all__ = [
     "AudioBatch",
     "SampleRateArg",
     "LabelItem",
+    "TaskArg",
 ]

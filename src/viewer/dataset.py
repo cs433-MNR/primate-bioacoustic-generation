@@ -37,8 +37,8 @@ _TRAILING_CLIP_IDX_RE = re.compile(r"_\d+$")
 
 _COLUMN_ALIASES: Dict[str, str] = {
     "Species": "species",
-    "CallTypes": "call_type",
-    "CallType": "call_type",
+    "CallTypes": "calltype",
+    "CallType": "calltype",
     "SequenceFile": "source_file",
     "RawFile": "raw_file",
     "Zones": "zone",
@@ -51,6 +51,7 @@ _COLUMN_ALIASES: Dict[str, str] = {
 _NUMERIC_COLS: Tuple[str, ...] = (
     "begin",
     "end",
+    "raw_duration",
     "duration",
     "start_s",
     "end_s",
@@ -106,7 +107,7 @@ def load_dataset_df(
             `pd.DataFrame`, or a sequence of row dicts.
         delimiter: Explicit CSV delimiter (`","` or `";"`). Auto-detected if `None`.
         normalize_columns: If `True`, normalizes known raw-annotation column names
-            (`Species -> species`, `CallTypes -> call_type`, `SequenceFile -> source_file`,
+            (`Species -> species`, `CallTypes -> calltype`, `SequenceFile -> source_file`,
             `RawFile -> raw_file`, etc.), strips string whitespace, and coerces numeric
             columns (`duration`, `begin`, `end`, etc.) to numeric dtypes. Defaults to `True`.
 
@@ -151,7 +152,7 @@ def split_summary_table(
     source: DatasetSource,
     *,
     splits: Optional[Sequence[str]] = None,
-    group_cols: Sequence[str] = ("species", "call_type"),
+    group_cols: Sequence[str] = ("species", "calltype"),
     split_col: str = "split",
     group_key_col: Optional[str] = None,
     group_by_source: bool = True,
@@ -160,13 +161,13 @@ def split_summary_table(
     """Build a `pandas.DataFrame` summary table of clip counts across splits and check overlaps.
 
     Works on any dataset CSV/DataFrame with arbitrary grouping columns (e.g., `("species",)`,
-    `("species", "call_type")`, `("zone", "species")`) and optional `split` column.
+    `("species", "calltype")`, `("zone", "species")`) and optional `split` column.
 
     Args:
         source: CSV path, clip directory, `pd.DataFrame`, or sequence of row mappings.
         splits: Optional explicit split labels aligned with `source` (overrides `split_col`).
         group_cols: One or more column names to aggregate rows by. Defaults to
-            `("species", "call_type")`.
+            `("species", "calltype")`.
         split_col: Column name holding split labels. Defaults to `"split"`.
         group_key_col: Optional recording-group column for checking cross-split overlaps
             (auto-detected from `raw_file` / `source_file` / filename stem if `None`).
@@ -245,8 +246,9 @@ def split_summary_table(
                     vals = gseries[df[split_col] == s]
                     groups_by_split[s] = {v for v in vals if v}
                     unique_groups[s] = len(groups_by_split[s])
-                for i, s1 in enumerate(ordered_splits):
-                    for s2 in ordered_splits[i + 1 :]:
+                active_for_overlap = [s for s in ordered_splits if s in DEFAULT_SPLIT_ORDER] or ordered_splits
+                for i, s1 in enumerate(active_for_overlap):
+                    for s2 in active_for_overlap[i + 1 :]:
                         group_overlaps += len(groups_by_split[s1] & groups_by_split[s2])
             else:
                 unique_groups["all"] = int(gseries[gseries != ""].nunique())
@@ -268,7 +270,7 @@ def format_split_summary(
     source: DatasetSource,
     *,
     splits: Optional[Sequence[str]] = None,
-    group_cols: Sequence[str] = ("species", "call_type"),
+    group_cols: Sequence[str] = ("species", "calltype"),
     split_col: str = "split",
     group_key_col: Optional[str] = None,
     group_by_source: bool = True,
@@ -329,7 +331,7 @@ def summarize_dataset(
     source: DatasetSource,
     *,
     splits: Optional[Sequence[str]] = None,
-    group_cols: Sequence[str] = ("species", "call_type"),
+    group_cols: Sequence[str] = ("species", "calltype"),
     split_col: str = "split",
     group_key_col: Optional[str] = None,
     group_by_source: bool = True,
@@ -363,3 +365,206 @@ def summarize_dataset(
             )
         )
     return df, summary_df
+
+
+def clip_duration_by_type(
+    source: DatasetSource,
+    *,
+    group_cols: Sequence[str] = ("species", "calltype"),
+    duration_col: Optional[str] = None,
+    split: Optional[str] = None,
+    include_excluded: bool = False,
+    delimiter: Optional[str] = None,
+    plot: bool = False,
+    max_dur_line: Optional[float] = None,
+    jitter: float = 0.24,
+    alpha: float = 0.45,
+    point_size: float = 18.0,
+    seed: int = 42,
+    figsize: Optional[Tuple[float, float]] = None,
+    title: Optional[str] = None,
+    ax: Optional[Any] = None,
+    save_path: Optional[PathLike] = None,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Load clip durations grouped by type (`species` / `calltype`) and optionally scatter-plot them.
+
+    Works seamlessly on both raw annotation CSVs (`data/DataTaiNationalPark/Annotations_VocalUnits.csv`)
+    and generated clip `index.csv` files (or clip directories / DataFrames).
+
+    Args:
+        source: Path to a `.csv` file, a clip directory containing `index.csv`, a `pd.DataFrame`,
+            or a sequence of row dicts.
+        group_cols: Columns defining the vocalization type. Defaults to `("species", "calltype")`.
+        duration_col: Explicit duration column name (`"duration"`, `"raw_duration"`, etc.).
+            If `None`, automatically uses `"duration"`, falls back to `"raw_duration"`, or
+            computes `end - begin`.
+        split: Optional split filter (`"train"`, `"val"`, `"test"`). Defaults to `None` (all active).
+        include_excluded: If `True`, keeps rows with `split == "excluded"`. Defaults to `False`.
+        delimiter: Explicit CSV delimiter (`";"` or `","`). Auto-detected when `None`.
+        plot: If `True`, renders a jittered scatter plot of clip duration by type with median markers.
+            Defaults to `False`.
+        max_dur_line: Optional horizontal reference line in seconds (e.g., `3.0` or `10.0`) showing
+            a `max_dur` cutoff; also adds `n_above_max_dur` / `pct_above_max_dur` columns to
+            `summary_df`.
+        jitter: Horizontal jitter half-width for scatter points. Defaults to `0.24`.
+        alpha: Scatter point opacity. Defaults to `0.45`.
+        point_size: Scatter point marker area. Defaults to `18.0`.
+        seed: Random seed for reproducible scatter jitter. Defaults to `42`.
+        figsize: Optional `(width, height)` figure size in inches.
+        title: Optional plot title.
+        ax: Optional existing matplotlib `Axes` to draw onto.
+        save_path: Optional file path to save the rendered figure.
+
+    Returns:
+        tuple[pd.DataFrame, pd.DataFrame]:
+            - `clips_df`: Per-clip DataFrame with `[*group_cols, "group_label", "duration_s"]`
+              (plus `"raw_duration"` / `"split"` if present in `source`).
+            - `summary_df`: Per-type summary statistics (`count`, `min_s`, `median_s`, `mean_s`,
+              `p95_s`, `max_s`, plus `n_above_max_dur` / `pct_above_max_dur` if `max_dur_line` is set).
+    """
+    import numpy as np
+
+    df = load_dataset_df(source, delimiter=delimiter)
+    if df.empty:
+        raise ValueError("Dataset is empty.")
+
+    active_group_cols = [c for c in group_cols if c in df.columns]
+    if not active_group_cols:
+        raise KeyError(
+            f"None of group_cols={tuple(group_cols)} found in dataset columns: {list(df.columns)}"
+        )
+
+    if "split" in df.columns:
+        split_norm = df["split"].fillna("").astype(str).str.strip().str.lower()
+        if split is not None:
+            df = df[split_norm == split.strip().lower()].copy()
+        elif not include_excluded:
+            df = df[split_norm != "excluded"].copy()
+
+    if duration_col is not None:
+        if duration_col not in df.columns:
+            raise KeyError(f"Column {duration_col!r} not found in dataset columns: {list(df.columns)}")
+        dur_series = pd.to_numeric(df[duration_col], errors="coerce")
+        resolved_dur_col = duration_col
+    elif "duration" in df.columns and df["duration"].notna().any():
+        dur_series = pd.to_numeric(df["duration"], errors="coerce")
+        resolved_dur_col = "duration"
+    elif "raw_duration" in df.columns and df["raw_duration"].notna().any():
+        dur_series = pd.to_numeric(df["raw_duration"], errors="coerce")
+        resolved_dur_col = "raw_duration"
+    elif "begin" in df.columns and "end" in df.columns:
+        dur_series = pd.to_numeric(df["end"], errors="coerce") - pd.to_numeric(df["begin"], errors="coerce")
+        resolved_dur_col = "end - begin"
+    else:
+        raise KeyError(
+            f"No duration column ('duration', 'raw_duration', or 'begin'/'end') found in {list(df.columns)}"
+        )
+
+    df = df.copy()
+    df["duration_s"] = dur_series
+    df = df[df["duration_s"].notna() & (df["duration_s"] >= 0.0)].copy()
+    if df.empty:
+        raise ValueError(f"No valid non-negative durations found in column {resolved_dur_col!r}.")
+
+    if len(active_group_cols) == 1:
+        df["group_label"] = df[active_group_cols[0]].astype(str)
+    else:
+        df["group_label"] = df[active_group_cols].astype(str).agg(" / ".join, axis=1)
+
+    keep_cols = list(active_group_cols) + ["group_label", "duration_s"]
+    for extra in ("raw_duration", "split"):
+        if extra in df.columns and extra not in keep_cols:
+            keep_cols.append(extra)
+    clips_df = df[keep_cols].reset_index(drop=True)
+
+    summary_rows = []
+    for key, grp in clips_df.groupby(active_group_cols, sort=True):
+        vals = grp["duration_s"].to_numpy(dtype=float)
+        key_tuple = key if isinstance(key, tuple) else (key,)
+        row: Dict[str, Any] = {col: val for col, val in zip(active_group_cols, key_tuple)}
+        row.update(
+            {
+                "count": int(len(vals)),
+                "min_s": float(np.min(vals)),
+                "median_s": float(np.median(vals)),
+                "mean_s": float(np.mean(vals)),
+                "p95_s": float(np.percentile(vals, 95)),
+                "max_s": float(np.max(vals)),
+            }
+        )
+        if max_dur_line is not None:
+            n_above = int(np.sum(vals > float(max_dur_line)))
+            row["n_above_max_dur"] = n_above
+            row["pct_above_max_dur"] = round(100.0 * n_above / len(vals), 1)
+        summary_rows.append(row)
+
+    summary_df = pd.DataFrame(summary_rows).set_index(active_group_cols)
+
+    if plot:
+        import matplotlib.pyplot as plt
+
+        ordered_labels = [
+            " / ".join(str(x) for x in idx) if isinstance(idx, tuple) else str(idx)
+            for idx in summary_df.index
+        ]
+        n_groups = len(ordered_labels)
+        rng = np.random.default_rng(seed)
+
+        created_fig = ax is None
+        if created_fig:
+            fig_size = figsize or (max(11.0, 0.95 * n_groups + 2.5), 5.6)
+            fig, ax = plt.subplots(figsize=fig_size)
+        else:
+            fig = ax.figure
+
+        cmap = plt.get_cmap("tab20" if n_groups > 10 else "tab10")
+        medians = []
+        for idx_g, label in enumerate(ordered_labels):
+            vals = clips_df.loc[clips_df["group_label"] == label, "duration_s"].to_numpy(dtype=float)
+            xs = idx_g + rng.uniform(-jitter, jitter, size=len(vals))
+            color = cmap(idx_g / max(1, n_groups - 1) if n_groups > 10 else idx_g % 10)
+            ax.scatter(xs, vals, s=point_size, alpha=alpha, color=color, edgecolors="none", zorder=2)
+            med = float(np.median(vals))
+            medians.append(med)
+            ax.hlines(med, idx_g - jitter * 1.15, idx_g + jitter * 1.15, color="#1a202c", linewidth=2.0, zorder=3)
+
+        ax.scatter(
+            np.arange(n_groups),
+            medians,
+            marker="D",
+            s=36,
+            color="#1a202c",
+            zorder=4,
+            label="Median duration",
+        )
+
+        if max_dur_line is not None:
+            n_cut = int((clips_df["duration_s"] > float(max_dur_line)).sum())
+            pct_cut = 100.0 * n_cut / len(clips_df)
+            ax.axhline(
+                float(max_dur_line),
+                color="#e53e3e",
+                linestyle="--",
+                linewidth=1.4,
+                label=f"max_dur = {max_dur_line:.1f}s ({n_cut} / {len(clips_df)} = {pct_cut:.1f}% above)",
+                zorder=5,
+            )
+
+        counts = [int(summary_df["count"].iloc[i]) for i in range(n_groups)]
+        tick_labels = [f"{lbl}\n(n={cnt})" for lbl, cnt in zip(ordered_labels, counts)]
+        ax.set_xticks(np.arange(n_groups))
+        ax.set_xticklabels(tick_labels, rotation=30, ha="right", fontsize=9)
+        ax.set_ylabel(f"Clip Duration (s) [{resolved_dur_col}]")
+        ax.set_title(title or f"Clip Duration Distribution by {' / '.join(active_group_cols).title()}")
+        ax.grid(axis="y", alpha=0.25)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.legend(loc="upper left", frameon=True)
+
+        if created_fig:
+            fig.tight_layout()
+            if save_path is not None:
+                fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            plt.show()
+
+    return clips_df, summary_df

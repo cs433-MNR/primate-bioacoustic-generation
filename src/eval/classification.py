@@ -13,29 +13,23 @@ import numpy as np
 import torch
 
 from common.classification import per_class_metrics
-from common.constants import CALL_TYPES, CLASSES
 from utils.audio import is_audio_tuple, load_audio
+from utils.labels import get_label_names, id_to_label, label_to_id, normalize_task
 from utils.types import AudioBatch, AudioSource, LabelItem, SampleRateArg, WaveformLike
 from utils.utils import resolve_device
 
 AVEX_SR = 16000  # Native sample rate expected by AVEX / LinearClassifier
 
 
-def get_label_names(task: str = "species") -> List[str]:
-    """Return canonical class names for `task` (`"species"` or `"calltype"`)."""
-    if task == "species":
-        return list(CLASSES)
-    if task == "calltype":
-        return list(CALL_TYPES)
-    raise ValueError(f"Unsupported task {task!r}. Expected 'species' or 'calltype'.")
-
-
 def load_avex_classifier(task: str = "species", device: str = "auto") -> Any:
     """Load the pretrained `taiprimates.classification.LinearClassifier` for `task`."""
     from taiprimates.classification import LinearClassifier
 
+    resolved_task = normalize_task(task)
+    if resolved_task == "both":
+        raise ValueError("Use `load_avex_classifier_dict` to load both classifiers.")
     dev = resolve_device(device)
-    return LinearClassifier.from_pretrained(task, device=dev)
+    return LinearClassifier.from_pretrained(resolved_task, device=dev)
 
 def load_avex_classifier_dict(device : str = "auto") -> Dict[str, Any]:
     """Load the pretrained `taiprimates.classification.LinearClassifier` for both task, returning a dictionary {"species", "calltype"}."""
@@ -152,15 +146,12 @@ def prepare_audio_for_avex(
 
 def _encode_labels(
     labels: Union[LabelItem, Sequence[LabelItem]],
-    label_names: Sequence[str],
+    task: str,
 ) -> np.ndarray:
     """Convert a label or sequence of integer indices / string class names into an integer array."""
     seq: Sequence[LabelItem] = [labels] if isinstance(labels, (int, np.integer, str)) else labels
-    encoded = [
-        int(lbl) if isinstance(lbl, (int, np.integer)) else label_names.index(str(lbl))
-        for lbl in seq
-    ]
-    return np.array(encoded, dtype=int)
+    return np.array(label_to_id(seq, task=task), dtype=int)
+
 
 def _predict_from_inputs(
     inputs: Any,
@@ -170,7 +161,8 @@ def _predict_from_inputs(
     sr: Optional[int] = None,
 ) -> Tuple[np.ndarray, np.ndarray, List[str]]:
     """Run `classifier.predict_proba` on prepared 16 kHz waveforms or AVEX embeddings."""
-    label_names = get_label_names(task)
+    resolved_task = normalize_task(task)
+    label_names = get_label_names(resolved_task)
     probs = classifier.predict_proba(inputs, sr=sr)  # probabilities (N, n_classes)
 
     clf_classes = list(classifier.classes_)
@@ -178,7 +170,7 @@ def _predict_from_inputs(
     probs = probs[:, col_order]  # reorder according to label_names (N, n_classes)
 
     y_pred = probs.argmax(axis=1)  # predicted class indices (N,)
-    pred_names = [label_names[int(i)] for i in y_pred]  # predicted labels (N,)
+    pred_names: List[str] = id_to_label(y_pred, task=resolved_task)  # type: ignore[assignment]
     return probs, y_pred, pred_names
 
 
@@ -203,12 +195,14 @@ def classify_avex(
         tuple[np.ndarray, np.ndarray, list[str]]: `(probs, y_pred, pred_names)` where `probs`
             has shape `(N, n_classes)` aligned to `get_label_names(task)`.
     """
-    get_label_names(task)
+    resolved_task = normalize_task(task)
+    if resolved_task == "both":
+        raise ValueError("Use `paired_avex` for task='both'.")
     if classifier is None:
-        classifier = load_avex_classifier(task=task, device=device)
+        classifier = load_avex_classifier(task=resolved_task, device=device)
 
     wavs_16k = prepare_audio_for_avex(audio, sr=sr)  # list of N mono 16 kHz arrays (T_i,)
-    return _predict_from_inputs(wavs_16k, task=task, classifier=classifier, sr=AVEX_SR)
+    return _predict_from_inputs(wavs_16k, task=resolved_task, classifier=classifier, sr=AVEX_SR)
 
 
 def paired_avex(
@@ -328,7 +322,7 @@ def evaluate_classification(
     """Evaluate classification accuracy, confidence, macro-F1, and per-class metrics.
 
     Ideal for evaluating generated audio (e.g., `dit.generation.synth` outputs) against
-    the target `(species / call_type)` conditioning labels.
+    the target `(species, calltype)` conditioning labels.
 
     Args:
         audio: Generated or real clip(s) (`AudioBatch`: path, waveform, `AudioTuple`, or sequence).
@@ -342,12 +336,13 @@ def evaluate_classification(
         dict: Contains `task`, `n_clips`, `accuracy`, `macro_f1`, `mean_true_prob`,
             `per_class`, `y_true`, `y_pred`, and `probs`.
     """
-    label_names = get_label_names(task)
+    resolved_task = normalize_task(task)
+    label_names = get_label_names(resolved_task)
     n_classes = len(label_names)
-    y_true = _encode_labels(labels, label_names)
+    y_true = _encode_labels(labels, resolved_task)
 
     probs, y_pred, _ = classify_avex(
-        audio=audio, sr=sr, task=task, classifier=classifier, device=device
+        audio=audio, sr=sr, task=resolved_task, classifier=classifier, device=device
     )
     if len(y_true) != len(y_pred):
         raise ValueError(
@@ -448,11 +443,12 @@ def evaluate_paired_classification(
         dict: Contains `n_clips`, `raw_acc`, `recon_acc`, `acc_drop`, `agreement`,
             `mean_prob_drop`, `raw_macro_f1`, `recon_macro_f1`, and `per_class`.
     """
-    label_names = get_label_names(task)
-    y_true = _encode_labels(labels, label_names)
+    resolved_task = normalize_task(task)
+    label_names = get_label_names(resolved_task)
+    y_true = _encode_labels(labels, resolved_task)
 
     if classifier is None:
-        classifier = load_avex_classifier(task=task, device=device)
+        classifier = load_avex_classifier(task=resolved_task, device=device)
 
     if ref_preds is not None:
         ref_probs, ref_pred, _ = ref_preds
@@ -460,11 +456,11 @@ def evaluate_paired_classification(
         if ref_audio is None:
             raise ValueError("Either `ref_audio` or `ref_preds` must be provided.")
         ref_probs, ref_pred, _ = classify_avex(
-            audio=ref_audio, sr=ref_sr, task=task, classifier=classifier, device=device
+            audio=ref_audio, sr=ref_sr, task=resolved_task, classifier=classifier, device=device
         )
 
     est_probs, est_pred, _ = classify_avex(
-        audio=est_audio, sr=est_sr, task=task, classifier=classifier, device=device
+        audio=est_audio, sr=est_sr, task=resolved_task, classifier=classifier, device=device
     )
 
     if len(y_true) != len(ref_pred) or len(y_true) != len(est_pred):
@@ -501,16 +497,16 @@ def evaluate_joint_paired_classification(
     supplied), then reports three separate paired evaluation summaries:
     - `"species"`: singular species preservation metrics
     - `"calltype"`: singular call-type preservation metrics
-    - `"joint"`: joint `(species, call_type)` preservation metrics (correct iff both heads match;
-      joint probability `P(species) * P(call_type)`)
+    - `"joint"`: joint `(species, calltype)` preservation metrics (correct iff both heads match;
+      joint probability `P(species) * P(calltype)`)
 
     Returns:
         dict: Contains `n_clips`, `species`, `calltype`, and `joint` metric dictionaries.
     """
     sp_names = get_label_names("species")
     ct_names = get_label_names("calltype")
-    y_true_sp = _encode_labels(species_labels, sp_names)
-    y_true_ct = _encode_labels(calltype_labels, ct_names)
+    y_true_sp = _encode_labels(species_labels, "species")
+    y_true_ct = _encode_labels(calltype_labels, "calltype")
     if len(y_true_sp) != len(y_true_ct):
         raise ValueError(
             f"Length of `species_labels` ({len(y_true_sp)}) must match "

@@ -1,4 +1,4 @@
-"""Shared utility helpers (types, device selection, Hydra config loading, audio I/O)."""
+"""Shared utility helpers (types, labels, device selection, Hydra config loading, audio I/O)."""
 
 from .audio import (
     apply_cosine_edge_fade,
@@ -8,6 +8,13 @@ from .audio import (
     peak_normalize,
     prepare_waveform,
     save_audio,
+)
+from .labels import (
+    get_label_names,
+    id_to_label,
+    is_valid_label,
+    label_to_id,
+    normalize_task,
 )
 from .types import (
     ArrayLike,
@@ -21,6 +28,7 @@ from .types import (
     LabelItem,
     PathLike,
     SampleRateArg,
+    TaskArg,
     WaveformLike,
 )
 from .utils import load_config_section, load_dict_config, pick_config, resolve_device
@@ -38,6 +46,12 @@ __all__ = [
     "AudioBatch",
     "SampleRateArg",
     "LabelItem",
+    "TaskArg",
+    "normalize_task",
+    "get_label_names",
+    "label_to_id",
+    "id_to_label",
+    "is_valid_label",
     "load_dict_config",
     "load_config_section",
     "pick_config",

@@ -52,7 +52,7 @@ def apply_rope(q, k):
     half = D // 2
     freqs = torch.exp(-math.log(10000.0) * torch.arange(half, device=q.device) / half)
     pos = torch.arange(T, device=q.device).float()[:, None] * freqs[None, :]  # (T, D/2)
-    cos, sin = pos.cos()[None, None], pos.sin()[None, None]
+    cos, sin = pos.cos()[None, None].to(dtype=q.dtype), pos.sin()[None, None].to(dtype=q.dtype)
 
     def rotate(x):
         x1, x2 = x[..., :half], x[..., half:]
@@ -118,7 +118,7 @@ class TimestepEmbedder(nn.Module):
         half = self.freq_dim // 2
         freqs = torch.exp(-math.log(10000.0) * torch.arange(half, device=t.device) / half)
         args = (t[:, None] * 1000.0) * freqs[None, :]
-        emb = torch.cat([args.sin(), args.cos()], dim=-1)
+        emb = torch.cat([args.sin(), args.cos()], dim=-1).to(dtype=self.mlp[0].weight.dtype)
         return self.mlp(emb)
 
 
@@ -138,6 +138,10 @@ class DiTBlock(nn.Module):
 
     def __init__(self, dim, n_heads):
         super().__init__()
+        if dim % n_heads != 0:
+            raise ValueError(f"d_model ({dim}) must be divisible by n_heads ({n_heads}).")
+        if (dim // n_heads) % 2 != 0:
+            raise ValueError(f"head_dim ({dim // n_heads}) must be even for 1D RoPE.")
         self.n_heads = n_heads
         self.head_dim = dim // n_heads
         self.norm1 = nn.RMSNorm(dim)
@@ -199,31 +203,68 @@ class SmallAudioDiT(nn.Module):
         nn.init.zeros_(self.final_adaLN[1].weight)
         nn.init.zeros_(self.final_adaLN[1].bias)
         self.out_proj = nn.Linear(d_model, d_lat)
+        nn.init.zeros_(self.out_proj.weight)
+        nn.init.zeros_(self.out_proj.bias)
 
-    def forward(self, x_t, t, species, call_type, pad_mask=None):
-        """Predict velocity `v_pred` of shape `(B, T_lat, d_lat)` from noisy latent `x_t`."""
-        cond = self.t_emb(t) + self.sp_emb(species) + self.ct_emb(call_type)
+    @staticmethod
+    def _embed_class(emb: nn.Embedding, label: torch.Tensor, n_classes: int) -> torch.Tensor:
+        """Embed either hard integer class IDs `(B,)` or soft probability vectors `(B, n_classes)`.
+        
+        This allow AVEX soft-labeling.
+
+        All-zero soft-label rows (from CFG dropout) map to the learnable null embedding
+        `emb.weight[n_classes]`, matching hard-label CFG null tokens at inference.
+        """
+        if label.is_floating_point():
+            if label.ndim != 2 or label.shape[1] != n_classes:
+                raise ValueError(
+                    f"Soft label tensor must have shape (B, {n_classes}), got {tuple(label.shape)}."
+                )
+            weights = emb.weight
+            label_cast = label.to(dtype=weights.dtype)
+            vec = label_cast @ weights[:n_classes]
+            is_null = label_cast.abs().sum(dim=-1, keepdim=True) < 1e-6
+            return torch.where(is_null, weights[n_classes].unsqueeze(0), vec)
+        return emb(label)
+
+    def forward(self, x_t, t, species, calltype, pad_mask=None, return_hidden_layer=None):
+        """Predict velocity `v_pred` of shape `(B, T_lat, d_lat)` from noisy latent `x_t`.
+
+        Accepts either hard integer indices `(B,)` or soft probability distributions
+        `(B, n_classes)` for `species` and `calltype`. When `return_hidden_layer` is an
+        integer `0 <= k < n_layers`, returns `(v_pred, h_k)` for intermediate-feature
+        alignment losses (e.g., AVEX REPA).
+        """
+        sp_vec = self._embed_class(self.sp_emb, species, self.n_species)
+        ct_vec = self._embed_class(self.ct_emb, calltype, self.n_calls)
+        cond = self.t_emb(t) + sp_vec + ct_vec
         h = self.in_proj(x_t)
-        for block in self.blocks:
+        hidden_out = None
+        for idx, block in enumerate(self.blocks):
             h = block(h, cond, pad_mask=pad_mask)
+            if return_hidden_layer is not None and idx == return_hidden_layer:
+                hidden_out = h
         g, b = self.final_adaLN(cond).unsqueeze(1).chunk(2, dim=-1)
         h = self.final_norm(h) * (1.0 + g) + b
-        return self.out_proj(h)
+        v_pred = self.out_proj(h)
+        if return_hidden_layer is not None:
+            if hidden_out is None:
+                raise ValueError(f"return_hidden_layer={return_hidden_layer} out of range [0, {len(self.blocks) - 1}].")
+            return v_pred, hidden_out
+        return v_pred
 
 
-def flow_matching_loss(
-    model, x1, species, call_type, pad_mask, cfg_drop=0.15, generator=None
-):
+def flow_matching_loss(model, x1, species, calltype, pad_mask, cfg_drop=0.15, generator=None):
     """Compute Optimal-Transport Conditional Flow Matching (OT-CFM) masked MSE loss.
 
-    Uses independent CFG dropout for `species` and `call_type` and logit-normal
+    Uses independent CFG dropout for `species` and `calltype` and logit-normal
     timestep sampling (`t = sigmoid(N(0, 1))`).
 
     Args:
         model (SmallAudioDiT): Velocity prediction network.
         x1 (torch.Tensor): Normalized clean codec latents, shape `(B, T_lat, d_lat)`.
         species (torch.Tensor): Species class indices, shape `(B,)`.
-        call_type (torch.Tensor): Call-type class indices, shape `(B,)`.
+        calltype (torch.Tensor): Call-type class indices, shape `(B,)`.
         pad_mask (torch.Tensor): Boolean mask of valid frames, shape `(B, T_lat)`.
         cfg_drop (float, optional): Independent dropout probability for species and
             call-type labels. Defaults to 0.15.
@@ -239,15 +280,21 @@ def flow_matching_loss(
     B = x1.shape[0]
     device = x1.device
 
-    # Probability that cfg_drop of dropping a species or call type conditioning  probability during, assuring 
+    # Independent CFG dropout for species and calltype (supports hard IDs and soft probabilities)
     if cfg_drop > 0.0:
         drop_sp = torch.rand(B, device=device, generator=generator) < cfg_drop
         drop_ct = torch.rand(B, device=device, generator=generator) < cfg_drop
-        sp = torch.where(drop_sp, model.n_species, species)
-        ct = torch.where(drop_ct, model.n_calls, call_type)
+        if species.is_floating_point(): # soft embedding
+            sp = torch.where(drop_sp[:, None], torch.zeros_like(species), species)
+        else:
+            sp = torch.where(drop_sp, model.n_species, species)
+        if calltype.is_floating_point():
+            ct = torch.where(drop_ct[:, None], torch.zeros_like(calltype), calltype)
+        else:
+            ct = torch.where(drop_ct, model.n_calls, calltype)
     else:
         sp = species
-        ct = call_type
+        ct = calltype
 
     t = torch.sigmoid(torch.randn(B, device=device, generator=generator)) # (B, ) idea: in place of using just uniform [0, 1] use random distribution, such that the clustering is more around 0.5, where the path is harder to learn sigmoid squish to 0-1
     x0 = torch.randn(x1.shape, device=device, dtype=x1.dtype, generator=generator) # normal distributed according to N(0, 1) of shape (B, T_lat, d_lat)
@@ -266,7 +313,7 @@ def sample_ode(
     model,
     shape,
     species,
-    call_type,
+    calltype,
     steps=20,
     cfg_species=3.0,
     cfg_call=3.0,
@@ -284,7 +331,7 @@ def sample_ode(
         model (SmallAudioDiT): Trained (EMA) model in eval mode.
         shape (tuple[int, int, int]): Output latent shape `(B, T_lat, d_lat)`.
         species (torch.Tensor): Target species indices (`model.n_species` = null), shape `(B,)`.
-        call_type (torch.Tensor): Target call-type indices (`model.n_calls` = null), shape `(B,)`.
+        calltype (torch.Tensor): Target call-type indices (`model.n_calls` = null), shape `(B,)`.
         steps (int, optional): Number of Euler steps. Defaults to 20.
         cfg_species (float, optional): Species guidance weight. Defaults to 3.0.
         cfg_call (float, optional): Call-type guidance weight. Defaults to 3.0.
@@ -296,6 +343,9 @@ def sample_ode(
     Returns:
         torch.Tensor: Generated normalized latents of shape `shape`.
     """
+    if steps < 1:
+        raise ValueError(f"steps must be >= 1, got {steps}.")
+
     gen = torch.Generator(device=device)
     if seed is not None:
         gen.manual_seed(seed)
@@ -316,7 +366,7 @@ def sample_ode(
     for i in range(steps):
         t = torch.full((B,), t_start + i * dt, device=device)
         v_uncond = model(x, t, null_sp, null_ct)
-        v_both = model(x, t, species, call_type)
+        v_both = model(x, t, species, calltype)
         if abs(cfg_species - cfg_call) < 1e-6:
             v = v_uncond + cfg_species * (v_both - v_uncond)
         else:
