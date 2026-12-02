@@ -21,6 +21,7 @@ References:
     - Audio DiT + Flow Matching: Y. Chen et al., "F5-TTS," 2024. https://arxiv.org/abs/2410.06885
 """
 
+from typing import Optional
 import math
 
 import torch
@@ -136,7 +137,7 @@ class DiTBlock(nn.Module):
         - adaLN-Zero figure reference: https://arxiv.org/pdf/2608.09438
     """
 
-    def __init__(self, dim, n_heads):
+    def __init__(self, dim, n_heads, dropout=0.0):
         super().__init__()
         if dim % n_heads != 0:
             raise ValueError(f"d_model ({dim}) must be divisible by n_heads ({n_heads}).")
@@ -144,11 +145,14 @@ class DiTBlock(nn.Module):
             raise ValueError(f"head_dim ({dim // n_heads}) must be even for 1D RoPE.")
         self.n_heads = n_heads
         self.head_dim = dim // n_heads
+        self.dropout_p = float(dropout)
         self.norm1 = nn.RMSNorm(dim)
         self.qkv = nn.Linear(dim, dim * 3, bias=False)
         self.proj = nn.Linear(dim, dim, bias=False)
+        self.attn_drop = nn.Dropout(self.dropout_p)
         self.norm2 = nn.RMSNorm(dim)
         self.mlp = SwiGLU(dim)
+        self.mlp_drop = nn.Dropout(self.dropout_p)
 
         self.adaLN = nn.Sequential(nn.SiLU(), nn.Linear(dim, 6 * dim))
         nn.init.zeros_(self.adaLN[1].weight)
@@ -164,14 +168,16 @@ class DiTBlock(nn.Module):
         q, k, v = self.qkv(h).view(B, T, 3, self.n_heads, self.head_dim).permute(2, 0, 3, 1, 4)
         q, k = apply_rope(q, k)
         attn_mask = pad_mask[:, None, None, :] if pad_mask is not None else None
-        attn_out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
-        attn_out = self.proj(attn_out.transpose(1, 2).contiguous().view(B, T, D))
+        attn_out = F.scaled_dot_product_attention(
+            q, k, v, attn_mask=attn_mask, dropout_p=self.dropout_p if self.training else 0.0
+        )
+        attn_out = self.attn_drop(self.proj(attn_out.transpose(1, 2).contiguous().view(B, T, D)))
         # Adding residual + Gate
         x = x + a1 * attn_out
 
         # 2. SwiGLU MLP
         h = self.norm2(x) * (1.0 + g2) + b2
-        x = x + a2 * self.mlp(h)
+        x = x + a2 * self.mlp_drop(self.mlp(h))
         return x
 
 
@@ -189,7 +195,16 @@ class SmallAudioDiT(nn.Module):
             Defaults to 5.
     """
 
-    def __init__(self, d_lat=128, d_model=256, n_layers=6, n_heads=4, n_species=6, n_calls=5):
+    def __init__(
+        self,
+        d_lat=128,
+        d_model=256,
+        n_layers=6,
+        n_heads=4,
+        n_species=6,
+        n_calls=5,
+        dropout=0.0,
+    ):
         super().__init__()
         self.n_species = n_species
         self.n_calls = n_calls
@@ -197,7 +212,11 @@ class SmallAudioDiT(nn.Module):
         self.t_emb = TimestepEmbedder(d_model)
         self.sp_emb = nn.Embedding(n_species + 1, d_model)
         self.ct_emb = nn.Embedding(n_calls + 1, d_model)
-        self.blocks = nn.ModuleList([DiTBlock(d_model, n_heads) for _ in range(n_layers)])
+        nn.init.normal_(self.sp_emb.weight, std=0.02)
+        nn.init.normal_(self.ct_emb.weight, std=0.02)
+        self.blocks = nn.ModuleList(
+            [DiTBlock(d_model, n_heads, dropout=dropout) for _ in range(n_layers)]
+        )
         self.final_norm = nn.RMSNorm(d_model)
         self.final_adaLN = nn.Sequential(nn.SiLU(), nn.Linear(d_model, 2 * d_model))
         nn.init.zeros_(self.final_adaLN[1].weight)
@@ -217,9 +236,7 @@ class SmallAudioDiT(nn.Module):
         """
         if label.is_floating_point():
             if label.ndim != 2 or label.shape[1] != n_classes:
-                raise ValueError(
-                    f"Soft label tensor must have shape (B, {n_classes}), got {tuple(label.shape)}."
-                )
+                raise ValueError(f"Soft label tensor must have shape (B, {n_classes}), got {tuple(label.shape)}.")
             weights = emb.weight
             label_cast = label.to(dtype=weights.dtype)
             vec = label_cast @ weights[:n_classes]
@@ -227,7 +244,7 @@ class SmallAudioDiT(nn.Module):
             return torch.where(is_null, weights[n_classes].unsqueeze(0), vec)
         return emb(label)
 
-    def forward(self, x_t, t, species, calltype, pad_mask=None, return_hidden_layer=None):
+    def forward(self, x_t, t, species, calltype, pad_mask=None, return_hidden_layer : Optional[None] = None):
         """Predict velocity `v_pred` of shape `(B, T_lat, d_lat)` from noisy latent `x_t`.
 
         Accepts either hard integer indices `(B,)` or soft probability distributions
@@ -254,22 +271,33 @@ class SmallAudioDiT(nn.Module):
         return v_pred
 
 
-def flow_matching_loss(model, x1, species, calltype, pad_mask, cfg_drop=0.15, generator=None):
+def flow_matching_loss(
+    model,
+    x1,
+    species,
+    calltype,
+    pad_mask,
+    cfg_drop=0.15,
+    generator=None,
+    t_sampling="mixed",
+):
     """Compute Optimal-Transport Conditional Flow Matching (OT-CFM) masked MSE loss.
 
-    Uses independent CFG dropout for `species` and `calltype` and logit-normal
-    timestep sampling (`t = sigmoid(N(0, 1))`).
+    Uses independent CFG dropout for `species` and `calltype` and configurable timestep
+    sampling (`"mixed"` = 50% Uniform + 50% Logit-Normal, `"uniform"`, or `"logit_normal"`).
 
     Args:
         model (SmallAudioDiT): Velocity prediction network.
         x1 (torch.Tensor): Normalized clean codec latents, shape `(B, T_lat, d_lat)`.
-        species (torch.Tensor): Species class indices, shape `(B,)`.
-        calltype (torch.Tensor): Call-type class indices, shape `(B,)`.
+        species (torch.Tensor): Species class indices `(B,)` or soft probs `(B, n_species)`.
+        calltype (torch.Tensor): Call-type indices `(B,)` or soft probs `(B, n_calls)`.
         pad_mask (torch.Tensor): Boolean mask of valid frames, shape `(B, T_lat)`.
         cfg_drop (float, optional): Independent dropout probability for species and
             call-type labels. Defaults to 0.15.
         generator (torch.Generator | None, optional): Optional RNG generator for
             deterministic validation loss evaluation. Defaults to None.
+        t_sampling (str, optional): Timestep distribution (`"mixed"`, `"uniform"`, or
+            `"logit_normal"`). Defaults to `"mixed"`.
 
     Returns:
         torch.Tensor: Scalar masked MSE loss.
@@ -284,7 +312,7 @@ def flow_matching_loss(model, x1, species, calltype, pad_mask, cfg_drop=0.15, ge
     if cfg_drop > 0.0:
         drop_sp = torch.rand(B, device=device, generator=generator) < cfg_drop
         drop_ct = torch.rand(B, device=device, generator=generator) < cfg_drop
-        if species.is_floating_point(): # soft embedding
+        if species.is_floating_point():  # soft embedding
             sp = torch.where(drop_sp[:, None], torch.zeros_like(species), species)
         else:
             sp = torch.where(drop_sp, model.n_species, species)
@@ -296,11 +324,24 @@ def flow_matching_loss(model, x1, species, calltype, pad_mask, cfg_drop=0.15, ge
         sp = species
         ct = calltype
 
-    t = torch.sigmoid(torch.randn(B, device=device, generator=generator)) # (B, ) idea: in place of using just uniform [0, 1] use random distribution, such that the clustering is more around 0.5, where the path is harder to learn sigmoid squish to 0-1
-    x0 = torch.randn(x1.shape, device=device, dtype=x1.dtype, generator=generator) # normal distributed according to N(0, 1) of shape (B, T_lat, d_lat)
-    t_view = t[:, None, None] # (B, 1, 1)
-    x_t = (1.0 - t_view) * x0 + t_view * x1 # straight path at each t position from x0 to x_1, with mu_min = 0 
-    v_target = x1 - x0 
+    if t_sampling == "uniform":
+        t = torch.rand(B, device=device, generator=generator)
+    elif t_sampling == "logit_normal":
+        t = torch.sigmoid(torch.randn(B, device=device, generator=generator))
+    elif t_sampling == "mixed":
+        u = torch.rand(B, device=device, generator=generator)
+        ln = torch.sigmoid(torch.randn(B, device=device, generator=generator))
+        use_u = torch.rand(B, device=device, generator=generator) < 0.5
+        t = torch.where(use_u, u, ln)
+    else:
+        raise ValueError(
+            f"Unsupported t_sampling={t_sampling!r}. Expected 'mixed', 'uniform', or 'logit_normal'."
+        )
+
+    x0 = torch.randn(x1.shape, device=device, dtype=x1.dtype, generator=generator)
+    t_view = t[:, None, None]
+    x_t = (1.0 - t_view) * x0 + t_view * x1
+    v_target = x1 - x0
     v_pred = model(x_t, t, sp, ct, pad_mask=pad_mask)
 
     sq_err = (v_pred - v_target).pow(2)
@@ -314,15 +355,16 @@ def sample_ode(
     shape,
     species,
     calltype,
-    steps=20,
-    cfg_species=3.0,
-    cfg_call=3.0,
+    steps=40,
+    cfg_species=2.0,
+    cfg_call=2.0,
     x_source=None,
     strength=1.0,
     seed=None,
     device="cuda",
+    solver="midpoint",
 ):
-    """Generate or edit normalized codec latents by Euler ODE integration with decomposed CFG.
+    """Generate or edit normalized codec latents by ODE integration with decomposed CFG.
 
     Supports both from-scratch synthesis (`x_source=None`, `t: 0 -> 1`) and SDEdit-style
     editing (`x_source` provided, `t: (1 - strength) -> 1`).
@@ -330,21 +372,25 @@ def sample_ode(
     Args:
         model (SmallAudioDiT): Trained (EMA) model in eval mode.
         shape (tuple[int, int, int]): Output latent shape `(B, T_lat, d_lat)`.
-        species (torch.Tensor): Target species indices (`model.n_species` = null), shape `(B,)`.
-        calltype (torch.Tensor): Target call-type indices (`model.n_calls` = null), shape `(B,)`.
-        steps (int, optional): Number of Euler steps. Defaults to 20.
-        cfg_species (float, optional): Species guidance weight. Defaults to 3.0.
-        cfg_call (float, optional): Call-type guidance weight. Defaults to 3.0.
+        species (torch.Tensor): Target species indices (`model.n_species` = null) or soft probs.
+        calltype (torch.Tensor): Target call-type indices (`model.n_calls` = null) or soft probs.
+        steps (int, optional): Number of ODE integration steps. Defaults to 40.
+        cfg_species (float, optional): Species guidance weight. Defaults to 2.0.
+        cfg_call (float, optional): Call-type guidance weight. Defaults to 2.0.
         x_source (torch.Tensor | None, optional): Normalized latent of a real clip for editing.
         strength (float, optional): Edit strength in `(0, 1]` when `x_source` is given. Defaults to 1.0.
         seed (int | None, optional): Optional RNG seed for reproducible counterfactuals.
         device (str, optional): Torch device. Defaults to `"cuda"`.
+        solver (str, optional): ODE solver (`"midpoint"`, `"heun"`, or `"euler"`).
+            Defaults to `"midpoint"`.
 
     Returns:
         torch.Tensor: Generated normalized latents of shape `shape`.
     """
     if steps < 1:
         raise ValueError(f"steps must be >= 1, got {steps}.")
+    if solver not in ("euler", "midpoint", "heun"):
+        raise ValueError(f"Unsupported solver={solver!r}. Expected 'midpoint', 'heun', or 'euler'.")
 
     gen = torch.Generator(device=device)
     if seed is not None:
@@ -363,14 +409,26 @@ def sample_ode(
     null_sp = torch.full((B,), model.n_species, dtype=torch.long, device=device)
     null_ct = torch.full((B,), model.n_calls, dtype=torch.long, device=device)
 
-    for i in range(steps):
-        t = torch.full((B,), t_start + i * dt, device=device)
-        v_uncond = model(x, t, null_sp, null_ct)
-        v_both = model(x, t, species, calltype)
+    def _guided_v(x_cur: torch.Tensor, t_scalar: float) -> torch.Tensor:
+        t_vec = torch.full((B,), t_scalar, device=device, dtype=x_cur.dtype)
+        v_uncond = model(x_cur, t_vec, null_sp, null_ct)
+        v_both = model(x_cur, t_vec, species, calltype)
         if abs(cfg_species - cfg_call) < 1e-6:
-            v = v_uncond + cfg_species * (v_both - v_uncond)
-        else:
-            v_sp = model(x, t, species, null_ct)
-            v = v_uncond + cfg_species * (v_sp - v_uncond) + cfg_call * (v_both - v_sp)
-        x = x + dt * v
+            return v_uncond + cfg_species * (v_both - v_uncond)
+        v_sp = model(x_cur, t_vec, species, null_ct)
+        return v_uncond + cfg_species * (v_sp - v_uncond) + cfg_call * (v_both - v_sp)
+
+    for i in range(steps):
+        t_i = t_start + i * dt
+        v1 = _guided_v(x, t_i)
+        if solver == "euler":
+            x = x + dt * v1
+        elif solver == "midpoint":
+            x_mid = x + 0.5 * dt * v1
+            v2 = _guided_v(x_mid, t_i + 0.5 * dt)
+            x = x + dt * v2
+        else:  # heun
+            x_e = x + dt * v1
+            v2 = _guided_v(x_e, min(1.0, t_i + dt))
+            x = x + 0.5 * dt * (v1 + v2)
     return x

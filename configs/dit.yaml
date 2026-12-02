@@ -1,77 +1,83 @@
 # Hydra configuration for SmallAudioDiT (data precomputation, training, W&B monitoring, generation)
 #
 # Usage examples:
-#   uv run python src/dataset/encode.py --config-name encodec
-#   uv run python src/dataset/encode.py --config-name test_subset
+#   uv run python src/dataset/encode.py --config-name oobleck
 #   uv run python src/dit/trainer.py
 #   uv run python src/dit/trainer.py data.codec=dac model.d_model=512 model.n_heads=8
-#   uv run python src/dit/trainer.py wandb.enabled=true train.epochs=500
+#   uv run python src/dit/trainer.py train.resume=out/dit/checkpoints/dit_oobleck_ep0150.pt train.epochs=500
 #   uv run python src/dit/generation.py generation.species=Diana generation.calltype=Alarm
 
 device: auto
 
 data:
-  codec: encodec
+  codec: oobleck
   clips_dir: data/clips_mixit
   delimiter: ";"
   cache: data/latents/latents_${data.codec}.pt
-  max_sec: 3.0
+  max_sec: 10.0
   val_ratio: 0.15
   test_ratio: 0.15
   group_by_source: true
 
 model:
-  # Note: use d_model=256 (n_heads=4) for EnCodec (d_lat=128) or Oobleck (d_lat=64);
-  # for DAC (d_lat=1024), raise to d_model=512+ (n_heads=8) to avoid a rank bottleneck.
-  d_model: 256
-  n_layers: 6
+  # Compact regularized DiT (~2.2M params) to prevent early overfitting on ~1.9k clips.
+  # For DAC (d_lat=1024), raise to d_model=512+ (n_heads=8) to avoid a rank bottleneck.
+  d_model: 192
+  n_layers: 4
   n_heads: 4
+  dropout: 0.1
 
 train:
   cache: ${data.cache}
-  ckpt: out/dit/dit_${data.codec}.pt
-  epochs: 300
+  ckpt: out/dit_${data.codec}/dit_${data.codec}.pt
+  ckpt_dir: out/dit_${data.codec}/checkpoints   # independent snapshots: dit_<codec>_ep0050.pt, ep0100.pt, ...
+  resume: null                    # optional checkpoint path to resume training from
+  epochs: 400
   batch_size: 32
   lr: 3e-4
-  weight_decay: 1e-2
+  weight_decay: 5e-2
   betas: [0.9, 0.95]
   eta_min: 1e-6
   grad_clip: 1.0
   cfg_drop: 0.15
-  ema_decay: 0.999
+  ema_decay: 0.995                # ~2.3-epoch half-life at 59 steps/epoch
+  t_sampling: mixed               # 50% Uniform [0, 1] + 50% Logit-Normal
   sampler_alpha: 0.5
   sampler_min_count: 10
-  num_workers: null       # auto: 2 on CUDA, 0 on MPS/CPU
+  num_workers: null               # auto: 2 on CUDA, 0 on MPS/CPU
   save_every: 50
   val_every: 1
   val_seed: 42
 
 wandb:
-  enabled: false
+  enabled: true
   project: taiprimates-dit
   entity: null
-  run_name: null
+  run_name: dit-${data.codec}-d${model.d_model}-l${model.n_layers}
   mode: online
   sample_every: 50
+  preview_dir: out/dit_${data.codec}/previews/${wandb.run_name}   # saves local .wav previews even when wandb.enabled=false
   preview_pairs:
     - [Diana, Alarm]
     - [Badius, Copulation]
     - [Polykomus, Alarm]
-  preview_steps: 20
-  preview_cfg_species: 3.0
-  preview_cfg_call: 3.0
+  preview_steps: 40
+  preview_solver: midpoint
+  preview_cfg_species: 2.0
+  preview_cfg_call: 2.0
   preview_seed: 42
 
 generation:
   ckpt: ${train.ckpt}
-  out_dir: out/dit/audio_out
+  out_dir: out/dit_${data.codec}/audio_out
   species: Diana
   calltype: Alarm
   n_samples: 4
   duration: 3.0
-  steps: 20
-  cfg_species: 3.0
-  cfg_call: 3.0
+  steps: 40
+  solver: midpoint
+  cfg_species: 2.0
+  cfg_call: 2.0
   source_wav: null
   strength: 0.6
   seed: null

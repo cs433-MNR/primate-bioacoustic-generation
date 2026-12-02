@@ -10,7 +10,6 @@ Example CLI usage (Hydra):
 """
 
 import copy
-import sys
 import time
 from pathlib import Path
 
@@ -22,7 +21,7 @@ from omegaconf import DictConfig
 from codec import decode_latent, load_codec
 from common.constants import CALL_TYPES, CLASSES
 from dataset import CachedLatentDataset, make_balanced_loader, make_eval_loader
-from dit.dit import SmallAudioDiT, flow_matching_loss, sample_ode
+from dit import SmallAudioDiT, flow_matching_loss, sample_ode
 from monitoring import WandbMonitor
 from utils.types import ConfigSource, DeviceLike
 from utils.utils import load_dict_config, resolve_device
@@ -34,6 +33,7 @@ def evaluate_loss(
     loader: torch.utils.data.DataLoader,
     device: DeviceLike,
     eval_seed: int = 42,
+    t_sampling: str = "mixed",
 ) -> float:
     """Compute deterministic validation OT-Flow Matching loss without CFG dropout."""
     model.eval()
@@ -48,7 +48,7 @@ def evaluate_loss(
         ct = ct.to(device, non_blocking=True)
         mask = mask.to(device, non_blocking=True)
         loss = flow_matching_loss(
-            model, x1, sp, ct, mask, cfg_drop=0.0, generator=gen
+            model, x1, sp, ct, mask, cfg_drop=0.0, generator=gen, t_sampling=t_sampling
         )
         bs = x1.shape[0]
         total_loss += loss.item() * bs
@@ -128,6 +128,7 @@ def train(cfg: ConfigSource) -> Path:
     d_model = int(model_cfg.d_model)
     n_layers = int(model_cfg.n_layers)
     n_heads = int(model_cfg.n_heads)
+    dropout = float(model_cfg.get("dropout", 0.0))
     if d_lat > d_model:
         print(
             f"Warning: codec latent dim d_lat={d_lat} exceeds model.d_model={d_model} "
@@ -142,6 +143,7 @@ def train(cfg: ConfigSource) -> Path:
         n_heads=n_heads,
         n_species=len(CLASSES),
         n_calls=len(CALL_TYPES),
+        dropout=dropout,
     )
     model = SmallAudioDiT(**arch_cfg).to(dev)
 
@@ -170,6 +172,8 @@ def train(cfg: ConfigSource) -> Path:
     grad_clip = float(train_cfg.get("grad_clip", 1.0))
     cfg_drop = float(train_cfg.cfg_drop)
     ema_decay = float(train_cfg.ema_decay)
+    t_sampling = str(train_cfg.get("t_sampling", "mixed"))
+    preview_solver = str(wandb_cfg.get("preview_solver", "midpoint"))
     save_every = int(train_cfg.save_every)
     val_every = int(train_cfg.get("val_every", 1))
     val_seed = int(train_cfg.get("val_seed", 42))
@@ -183,8 +187,33 @@ def train(cfg: ConfigSource) -> Path:
 
     ckpt_path = Path(train_cfg.ckpt)
     last_ckpt_path = ckpt_path.with_name(f"{ckpt_path.stem}_last{ckpt_path.suffix}")
+    ckpt_dir_raw = train_cfg.get("ckpt_dir", None)
+    snapshot_dir = Path(ckpt_dir_raw) if ckpt_dir_raw else (ckpt_path.parent / "checkpoints")
     ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+    if save_every > 0:
+        snapshot_dir.mkdir(parents=True, exist_ok=True)
+
     best_loss = float("inf")
+    start_epoch = 1
+
+    resume_raw = train_cfg.get("resume", None)
+    if resume_raw:
+        resume_path = Path(resume_raw)
+        resume_ckpt = torch.load(resume_path, map_location=dev, weights_only=True)
+        model.load_state_dict(resume_ckpt["model"])
+        if "ema" in resume_ckpt:
+            ema_model.load_state_dict(resume_ckpt["ema"])
+        if "optimizer" in resume_ckpt:
+            optimizer.load_state_dict(resume_ckpt["optimizer"])
+        if "scheduler" in resume_ckpt:
+            scheduler.load_state_dict(resume_ckpt["scheduler"])
+            scheduler.T_max = epochs
+        best_loss = float(resume_ckpt.get("best_loss", resume_ckpt.get("val_loss", resume_ckpt.get("loss", float("inf")))))
+        start_epoch = int(resume_ckpt.get("epoch", 0)) + 1
+        print(
+            f"Resumed from {resume_path} (epoch {start_epoch - 1} -> {epochs}, "
+            f"best_loss={best_loss:.5f})"
+        )
 
     run_meta = {
         **arch_cfg,
@@ -202,6 +231,7 @@ def train(cfg: ConfigSource) -> Path:
         "lr": lr,
         "cfg_drop": cfg_drop,
         "ema_decay": ema_decay,
+        "t_sampling": t_sampling,
         "sampler_alpha": sampler_alpha,
         "sampler_min_count": sampler_min_count,
     }
@@ -209,10 +239,10 @@ def train(cfg: ConfigSource) -> Path:
 
     with WandbMonitor(wandb_cfg, run_config=run_meta, default_run_name=default_run_name) as monitor:
         preview_codec = None
-        if monitor.active and monitor.sample_every > 0:
+        if monitor.previews_enabled:
             preview_codec = load_codec(dataset.codec_name, device=dev, **dataset.codec_kwargs)
 
-        for epoch in range(1, epochs + 1):
+        for epoch in range(start_epoch, epochs + 1):
             t0 = time.time()
             model.train()
             running_loss = 0.0
@@ -224,7 +254,9 @@ def train(cfg: ConfigSource) -> Path:
                 mask = mask.to(dev, non_blocking=True)
 
                 optimizer.zero_grad(set_to_none=True)
-                loss = flow_matching_loss(model, x1, sp, ct, mask, cfg_drop=cfg_drop)
+                loss = flow_matching_loss(
+                    model, x1, sp, ct, mask, cfg_drop=cfg_drop, t_sampling=t_sampling
+                )
                 loss.backward()
                 gnorm = nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_clip)
                 optimizer.step()
@@ -244,7 +276,9 @@ def train(cfg: ConfigSource) -> Path:
             if val_loader is not None and (
                 epoch == 1 or epoch == epochs or epoch % max(1, val_every) == 0
             ):
-                val_loss = evaluate_loss(ema_model, val_loader, dev, eval_seed=val_seed)
+                val_loss = evaluate_loss(
+                    ema_model, val_loader, dev, eval_seed=val_seed, t_sampling=t_sampling
+                )
 
             epoch_sec = time.time() - t0
             cur_lr = scheduler.get_last_lr()[0]
@@ -260,8 +294,11 @@ def train(cfg: ConfigSource) -> Path:
                     f"gnorm={avg_gnorm:.3f} | lr={cur_lr:.2e} | {epoch_sec:.1f}s"
                 )
 
-            save_periodic = save_every > 0 and (epoch % save_every == 0 or epoch == epochs)
-            if improved or save_periodic:
+            save_snapshot = save_every > 0 and (epoch % save_every == 0)
+            save_last = save_snapshot or epoch == epochs
+            if improved or save_last:
+                if improved:
+                    best_loss = tracked_loss
                 ckpt_payload = {
                     "codec": dataset.codec_name,
                     "codec_sr": dataset.codec_sr,
@@ -271,17 +308,22 @@ def train(cfg: ConfigSource) -> Path:
                     "cfg": arch_cfg,
                     "model": model.state_dict(),
                     "ema": ema_model.state_dict(),
+                    "optimizer": optimizer.state_dict(),
+                    "scheduler": scheduler.state_dict(),
                     "mean": dataset.mean,
                     "std": dataset.std,
                     "epoch": epoch,
                     "loss": avg_loss,
+                    "best_loss": best_loss,
                 }
                 if val_loss is not None:
                     ckpt_payload["val_loss"] = val_loss
                 if improved:
-                    best_loss = tracked_loss
                     torch.save(ckpt_payload, ckpt_path)
-                if save_periodic:
+                if save_snapshot:
+                    ep_ckpt_path = snapshot_dir / f"{ckpt_path.stem}_ep{epoch:04d}{ckpt_path.suffix}"
+                    torch.save(ckpt_payload, ep_ckpt_path)
+                if save_last:
                     torch.save(ckpt_payload, last_ckpt_path)
 
             metrics = {
@@ -298,7 +340,7 @@ def train(cfg: ConfigSource) -> Path:
             monitor.log_metrics(metrics, step=epoch)
 
             if preview_codec is not None and monitor.should_sample(epoch):
-                monitor.log_audio_previews(
+                saved_previews = monitor.log_audio_previews(
                     sample_latent_fn=lambda sp_t, ct_t: sample_ode(
                         ema_model,
                         shape=(
@@ -313,6 +355,7 @@ def train(cfg: ConfigSource) -> Path:
                         cfg_call=monitor.preview_cfg_call,
                         seed=monitor.preview_seed,
                         device=dev,
+                        solver=preview_solver,
                     ),
                     decode_fn=lambda z: decode_latent(preview_codec, z, mono=True),
                     mean=dataset.mean,
@@ -320,10 +363,12 @@ def train(cfg: ConfigSource) -> Path:
                     device=dev,
                     step=epoch,
                 )
+                if saved_previews:
+                    print(f"  Saved {len(saved_previews)} preview clips -> {saved_previews[0].parent}")
 
     print(
         f"Training done. Best loss={best_loss:.5f}. "
-        f"Best checkpoint: {ckpt_path} | Last checkpoint: {last_ckpt_path}"
+        f"Best: {ckpt_path} | Last: {last_ckpt_path} | Snapshots: {snapshot_dir}"
     )
     return ckpt_path
 

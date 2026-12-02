@@ -12,6 +12,7 @@ from .audio_plots import (
 from .dataset import (
     DatasetSource,
     clip_duration_by_type,
+    dataset_load_filter,
     format_split_summary,
     load_dataset_df,
     split_summary_table,
@@ -29,6 +30,7 @@ __all__ = [
     "compare_audio",
     "DatasetSource",
     "clip_duration_by_type",
+    "dataset_load_filter",
     "load_dataset_df",
     "split_summary_table",
     "format_split_summary",

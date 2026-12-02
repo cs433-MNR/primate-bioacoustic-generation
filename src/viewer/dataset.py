@@ -16,11 +16,13 @@ Provides a flexible, DataFrame-first layer for inspecting any primate audio meta
 
 import re
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+import numpy as np
 import pandas as pd
 
-from utils.types import PathLike
+from utils.audio import load_audio
+from utils.types import AudioTuple, PathLike
 
 DatasetSource = Union[PathLike, pd.DataFrame, Sequence[Mapping[str, Any]]]
 
@@ -146,6 +148,112 @@ def load_dataset_df(
             df[col] = pd.to_numeric(df[col], errors="coerce")
 
     return df
+
+def _resolve_clip_path(rel_path: str, base_dir: Optional[Path]) -> Path:
+    """Resolve a dataset CSV clip path against `base_dir` when it is relative."""
+    p = Path(rel_path)
+    if p.is_absolute() or base_dir is None:
+        return p
+    return base_dir / p
+
+
+def dataset_load_filter(
+    source: DatasetSource,
+    *,
+    output_raw: bool = False,
+    species: Optional[str] = None,
+    calltype: Optional[str] = None,
+    idxs: Optional[Union[int, Sequence[int]]] = None,
+    rnd_idxs: Optional[int] = None,
+    rnd_seed: Optional[int] = None,
+    delimiter: Optional[str] = ";",
+    audio_dir: Optional[PathLike] = None,
+    raw_dir: Optional[PathLike] = None,
+    target_sr: Optional[int] = None,
+) -> Union[List[AudioTuple], List[Tuple[AudioTuple, AudioTuple]]]:
+    """Filter a dataset by species/calltype and load the selected clips as `AudioTuple`s.
+
+    Args:
+        source: CSV path, clip directory containing `index.csv`, DataFrame, or row sequence.
+        output_raw: If `True`, also load the corresponding raw clip and return
+            `[(clip_audio, raw_audio), ...]`. Defaults to `False`.
+        specie: Optional species name filter (e.g. `"Diana"`). `None` keeps all species.
+        calltype: Optional call-type filter (e.g. `"Alarm"`). `None` keeps all call types.
+        idxs: Explicit integer index or sequence of positional indices into the filtered rows.
+            Ignored if `rnd_idxs` is set.
+        rnd_idxs: If provided and > 0, randomly sample up to `rnd_idxs` rows without replacement.
+        rnd_seed: Optional random seed for reproducible `rnd_idxs` sampling.
+        delimiter: CSV delimiter passed to `load_dataset_df`. Auto-detected if `None`.
+        audio_dir: Optional base directory for resolving relative `path` entries. Inferred from
+            `source` when `source` is a path.
+        raw_dir: Optional base directory for resolving relative `path_raw` entries. Defaults to
+            `<audio_dir>/../clips_raw` when that directory exists, otherwise `audio_dir`.
+        target_sr: Optional target sample rate for resampling loaded audio.
+
+    Returns:
+        list[AudioTuple] | list[tuple[AudioTuple, AudioTuple]]: Loaded `(waveform, sr)` tuples,
+        or pairs of `(processed_audio, raw_audio)` tuples when `output_raw=True`.
+    """
+    df = load_dataset_df(source, delimiter=delimiter, normalize_columns=True)
+
+    df_selection = df
+    if species is not None:
+        df_selection = df_selection[df_selection["species"] == species]
+    if calltype is not None:
+        df_selection = df_selection[df_selection["calltype"] == calltype]
+
+    if df_selection.empty:
+        return []
+
+    if rnd_idxs is not None and rnd_idxs > 0:
+        rng = np.random.default_rng(rnd_seed)
+        k = min(int(rnd_idxs), len(df_selection))
+        selected_idxs = rng.choice(len(df_selection), size=k, replace=False).tolist()
+        df_selection = df_selection.iloc[selected_idxs]
+    elif idxs is not None:
+        idx_list = [idxs] if isinstance(idxs, (int, np.integer)) else list(idxs)
+        df_selection = df_selection.iloc[idx_list]
+
+    if audio_dir is not None:
+        base_dir: Optional[Path] = Path(audio_dir)
+    elif isinstance(source, (str, Path)):
+        src_path = Path(source)
+        base_dir = src_path if src_path.is_dir() else src_path.parent
+    else:
+        base_dir = None
+
+    if raw_dir is not None:
+        resolved_raw_dir: Optional[Path] = Path(raw_dir)
+    elif base_dir is not None and (base_dir.parent / "clips_raw").is_dir():
+        resolved_raw_dir = base_dir.parent / "clips_raw"
+    else:
+        resolved_raw_dir = base_dir
+
+    if output_raw:
+        pairs: List[Tuple[AudioTuple, AudioTuple]] = []
+        has_raw_col = "path_raw" in df_selection.columns
+        for _, row in df_selection.iterrows():
+            clip_rel = str(row["path"]).strip()
+            raw_rel = str(row["path_raw"]).strip() if has_raw_col else ""
+            if not raw_rel:
+                raw_rel = clip_rel
+
+            clip_path = _resolve_clip_path(clip_rel, base_dir)
+            raw_path = _resolve_clip_path(raw_rel, resolved_raw_dir)
+
+            clip_audio = load_audio(clip_path, target_sr=target_sr)
+            raw_audio = load_audio(raw_path, target_sr=target_sr)
+            pairs.append((clip_audio, raw_audio))
+        return pairs
+
+    outputs: List[AudioTuple] = []
+    for rel in df_selection["path"]:
+        clip_path = _resolve_clip_path(str(rel).strip(), base_dir)
+        outputs.append(load_audio(clip_path, target_sr=target_sr))
+    return outputs
+
+    
+    
 
 
 def split_summary_table(
