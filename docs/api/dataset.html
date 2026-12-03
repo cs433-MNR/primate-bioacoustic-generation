@@ -1887,7 +1887,7 @@ Defaults to <code>0</code>.</li>
 </span><span id="encode_dataset-253"><a href="#encode_dataset-253"><span class="linenos">253</span></a>
 </span><span id="encode_dataset-254"><a href="#encode_dataset-254"><span class="linenos">254</span></a><span class="sd">    Args:</span>
 </span><span id="encode_dataset-255"><a href="#encode_dataset-255"><span class="linenos">255</span></a><span class="sd">        cfg (DictConfig | str | Path | None): Optional Hydra config or path to a YAML config</span>
-</span><span id="encode_dataset-256"><a href="#encode_dataset-256"><span class="linenos">256</span></a><span class="sd">            (either a flat encoding config from `configs/encoding/` or a full `configs/dit.yaml`).</span>
+</span><span id="encode_dataset-256"><a href="#encode_dataset-256"><span class="linenos">256</span></a><span class="sd">            (either a flat encoding config from `configs/encoding/` or a full `configs/dit/dit.yaml`).</span>
 </span><span id="encode_dataset-257"><a href="#encode_dataset-257"><span class="linenos">257</span></a><span class="sd">        codec (str | None): Codec identifier (`"encodec"`, `"dac"`, or `"oobleck"`).</span>
 </span><span id="encode_dataset-258"><a href="#encode_dataset-258"><span class="linenos">258</span></a><span class="sd">        clips_dir (str | Path | None): Directory containing `index.csv` and `.wav` clips.</span>
 </span><span id="encode_dataset-259"><a href="#encode_dataset-259"><span class="linenos">259</span></a><span class="sd">        cache (str | Path | None): Destination `.pt` cache file path. If omitted, defaults to</span>
@@ -2075,7 +2075,7 @@ validation/test data leakage.</p>
 
 <ul>
 <li><strong>cfg (DictConfig | str | Path | None):</strong>  Optional Hydra config or path to a YAML config
-(either a flat encoding config from <code>configs/encoding/</code> or a full <code>configs/dit.yaml</code>).</li>
+(either a flat encoding config from <code>configs/encoding/</code> or a full <code>configs/dit/dit.yaml</code>).</li>
 <li><strong>codec (str | None):</strong>  Codec identifier (<code>"encodec"</code>, <code>"dac"</code>, or <code>"oobleck"</code>).</li>
 <li><strong>clips_dir (str | Path | None):</strong>  Directory containing <code>index.csv</code> and <code>.wav</code> clips.</li>
 <li><strong>cache (str | Path | None):</strong>  Destination <code>.pt</code> cache file path. If omitted, defaults to

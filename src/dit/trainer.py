@@ -1,6 +1,6 @@
 """Training script for `SmallAudioDiT` + Conditional Flow Matching on cached codec latents.
 
-Configured via Hydra (`configs/dit.yaml`) and uses the shared `src/monitoring/` package
+Configured via Hydra (`configs/dit/dit.yaml`) and uses the shared `src/monitoring/` package
 for Weights & Biases metric and audio preview logging.
 
 Example CLI usage (Hydra):
@@ -373,7 +373,7 @@ def train(cfg: ConfigSource) -> Path:
     return ckpt_path
 
 
-_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs")
+_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs" / "dit")
 
 
 @hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="dit")

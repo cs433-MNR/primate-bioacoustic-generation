@@ -11,7 +11,7 @@ Supports three usage modes:
 3. **Python / Notebook API**:
        # From a checkpoint or YAML config:
        audio, paths = synth(ckpt="out/dit/dit_encodec.pt", species="Diana", out_dir=None)
-       audio, paths = synth(cfg="configs/dit.yaml", species="Badius")
+       audio, paths = synth(cfg="configs/dit/dit.yaml", species="Badius")
        # From an already-loaded model & codec in memory (audio is an AudioTuple `(wavs, sr)`):
        (wavs, sr), paths = synth(model=ema_model, codec=codec, mean=mean, std=std,
                                  species="Diana", calltype="Alarm", out_dir=None)
@@ -861,9 +861,8 @@ def benchmark_model_pairs(
 ) -> list[dict[str, Any]]:
     """Benchmark a `LoadedDiT` across all specified `(species, calltype)` pairs."""
     iterator = pairs
-    if show_progress:
+    if show_progress: # progress bar
         from tqdm.auto import tqdm
-
         iterator = tqdm(pairs, desc=f"Benchmark [{bundle.name}]")
 
     rows: list[dict[str, Any]] = []
@@ -1082,7 +1081,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs")
+_CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs" / "dit")
 
 
 @hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="dit")

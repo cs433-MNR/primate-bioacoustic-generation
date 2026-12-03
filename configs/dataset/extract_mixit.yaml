@@ -57,5 +57,9 @@ manifest_csv: data/canonical_splits_v1.csv
 
 hydra:
   run:
-    dir: .
+    dir: out/logs
   output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log

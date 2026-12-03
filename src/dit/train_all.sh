@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Sequential training launcher for SmallAudioDiT on Oobleck and EnCodec latents.
 #
-# Runs Oobleck first (`configs/dit.yaml` -> `out/dit_oobleck/`), then EnCodec
-# (`configs/dit_encodec.yaml` -> `out/dit_encodec/`) back-to-back so you don't
+# Runs Oobleck first (`configs/dit/dit.yaml` -> `out/dit_oobleck/`), then EnCodec
+# (`configs/dit/dit_encodec.yaml` -> `out/dit_encodec/`) back-to-back so you don't
 # have to manually launch the second training run.
 #
 # Usage:
@@ -74,7 +74,7 @@ run_training() {
     echo ""
     echo "========================================================================"
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting ${label} training"
-    echo "  Config     : configs/${config_name}.yaml"
+    echo "  Config     : configs/dit/${config_name}.yaml"
     echo "  Output dir : ${out_dir}"
     echo "  Batch size : ${batch_size} | Epochs: ${epochs} | Device: ${DEVICE}"
     echo "  Log file   : ${log_file}"

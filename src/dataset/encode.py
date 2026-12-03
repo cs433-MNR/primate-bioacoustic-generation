@@ -252,7 +252,7 @@ def encode_dataset(
 
     Args:
         cfg (DictConfig | str | Path | None): Optional Hydra config or path to a YAML config
-            (either a flat encoding config from `configs/encoding/` or a full `configs/dit.yaml`).
+            (either a flat encoding config from `configs/encoding/` or a full `configs/dit/dit.yaml`).
         codec (str | None): Codec identifier (`"encodec"`, `"dac"`, or `"oobleck"`).
         clips_dir (str | Path | None): Directory containing `index.csv` and `.wav` clips.
         cache (str | Path | None): Destination `.pt` cache file path. If omitted, defaults to
