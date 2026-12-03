@@ -1,0 +1,91 @@
+# Hydra configuration for SmallAudioDiT on Meta EnCodec latents (24 kHz mono, 75 Hz, d_lat=128)
+#
+# Usage examples:
+#   uv run python src/dataset/encode.py --config-name encodec
+#   uv run python src/dit/trainer.py --config-name dit_encodec
+#   uv run python src/dit/trainer.py --config-name dit_encodec train.batch_size=24 train.epochs=400
+#   uv run python src/dit/generation.py --config-name dit_encodec generation.species=Diana generation.calltype=Alarm
+
+device: auto
+
+data:
+  codec: encodec
+  clips_dir: data/clips_mixit
+  delimiter: ";"
+  cache: data/latents/latents_encodec.pt
+  max_sec: 3.0                    # matches data/latents/latents_encodec.pt (225 frames @ 75 Hz)
+  val_ratio: 0.15
+  test_ratio: 0.15
+  group_by_source: true
+
+model:
+  # Architecture matched to configs/dit/dit.yaml (oobleck) for fair codec comparison.
+  # EnCodec d_lat=128 <= d_model=192 (1.5x expansion, no rank bottleneck).
+  d_model: 192
+  n_layers: 4
+  n_heads: 4
+  dropout: 0.1
+
+train:
+  cache: ${data.cache}
+  ckpt: out/dit_encodec/dit_encodec.pt
+  ckpt_dir: out/dit_encodec/checkpoints   # independent snapshots: dit_encodec_ep0050.pt, ep0100.pt, ...
+  resume: null                    # optional checkpoint path to resume training from
+  epochs: 400
+  batch_size: 32                  # T=225 (~1.04x oobleck's 216 frames) -> keeps steps/epoch (~59) and EMA half-life matched
+  lr: 3e-4
+  weight_decay: 5e-2
+  betas: [0.9, 0.95]
+  eta_min: 1e-6
+  grad_clip: 1.0
+  cfg_drop: 0.15
+  ema_decay: 0.995                # ~2.3-epoch half-life at 59 steps/epoch
+  t_sampling: mixed               # 50% Uniform [0, 1] + 50% Logit-Normal
+  sampler_alpha: 0.5
+  sampler_min_count: 10
+  num_workers: null               # auto: 2 on CUDA, 0 on MPS/CPU
+  save_every: 50
+  val_every: 1
+  val_seed: 42
+
+wandb:
+  enabled: true
+  project: taiprimates-dit
+  entity: null
+  run_name: dit-${data.codec}-d${model.d_model}-l${model.n_layers}
+  mode: online
+  sample_every: 50
+  preview_dir: out/dit_encodec/previews/${wandb.run_name}   # saves local .wav previews even when wandb.enabled=false
+  preview_pairs:
+    - [Diana, Alarm]
+    - [Badius, Copulation]
+    - [Polykomus, Alarm]
+  preview_steps: 40
+  preview_solver: midpoint
+  preview_cfg_species: 2.0
+  preview_cfg_call: 2.0
+  preview_seed: 42
+
+generation:
+  ckpt: ${train.ckpt}
+  out_dir: out/dit_encodec/audio_out
+  species: Diana
+  calltype: Alarm
+  n_samples: 4
+  duration: 3.0
+  steps: 40
+  solver: midpoint
+  cfg_species: 2.0
+  cfg_call: 2.0
+  source_wav: null
+  strength: 0.6
+  seed: null
+
+hydra:
+  run:
+    dir: out/logs
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log

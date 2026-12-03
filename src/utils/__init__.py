@@ -1,13 +1,66 @@
-"""Shared utility helpers (device selection, EMA, Hydra config loading, audio I/O)."""
+"""Shared utility helpers (types, labels, device selection, Hydra config loading, audio I/O)."""
 
-from .audio import AudioSource, WaveformLike, load_audio, prepare_waveform
-from .utils import load_dict_config, resolve_device
+from .audio import (
+    apply_cosine_edge_fade,
+    get_audio_info,
+    is_audio_tuple,
+    load_audio,
+    peak_normalize,
+    prepare_waveform,
+    save_audio,
+)
+from .labels import (
+    get_label_names,
+    id_to_label,
+    is_valid_label,
+    label_to_id,
+    normalize_task,
+)
+from .types import (
+    ArrayLike,
+    AudioBatch,
+    AudioInput,
+    AudioSource,
+    AudioTuple,
+    ConfigMapping,
+    ConfigSource,
+    DeviceLike,
+    LabelItem,
+    PathLike,
+    SampleRateArg,
+    TaskArg,
+    WaveformLike,
+)
+from .utils import load_config_section, load_dict_config, pick_config, resolve_device
 
 __all__ = [
-    "load_dict_config",
-    "resolve_device",
-    "AudioSource",
+    "PathLike",
+    "DeviceLike",
+    "ConfigSource",
+    "ConfigMapping",
+    "ArrayLike",
     "WaveformLike",
+    "AudioTuple",
+    "AudioInput",
+    "AudioSource",
+    "AudioBatch",
+    "SampleRateArg",
+    "LabelItem",
+    "TaskArg",
+    "normalize_task",
+    "get_label_names",
+    "label_to_id",
+    "id_to_label",
+    "is_valid_label",
+    "load_dict_config",
+    "load_config_section",
+    "pick_config",
+    "resolve_device",
+    "is_audio_tuple",
+    "get_audio_info",
     "prepare_waveform",
     "load_audio",
+    "save_audio",
+    "peak_normalize",
+    "apply_cosine_edge_fade",
 ]

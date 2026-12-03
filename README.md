@@ -1,7 +1,12 @@
 # Bioacoustic Generation of Primate Calls
 
+## Current Implemented Methods
+
+* [Diffusion Transoformer (DiT) (`src/dit/`)](src/dit/README.md): a from scratch implementation of a diffusion transoformer for audio generation. 
 
 ## Repository Organization
+
+The following file structure is used:
 
 ```text
 .
@@ -10,6 +15,10 @@
 ├── external/           # External repositories (gitignored, e.g. external/bio-acoustics-main/)
 ├── out/                # Generated outputs, checkpoints, and artifacts (gitignored)
 └── src/                # Python package source
+    ├── dit/            # A Diffusion Transoformer
+    ├── codec/          # Setup of multiple audio codecs for latent representation
+    ├── dataset/        # All cade related to the preparation of the dataset
+    ├── eval/           # Evaluation methods for audio generations
     ├── monitoring/     # Experiment tracking and W&B logging (wandb_logger.py)
     ├── utils/          # Shared audio and general utilities (audio.py, utils.py)
     └── viewer/         # Audio plotting and visualization helpers (audio_plots.py)
@@ -32,13 +41,14 @@ uv venv --python 3.12
 uv sync
 ```
 
-Optional extras can be installed all at once or individually:
+Optional extras can be installed all at once or combined together (note: `uv sync` is exact, so pass `--all-extras` or list every `--extra` you want active):
 
 ```bash
-uv sync --all-extras       # install all optional extras (eval, notebooks, dac)
-uv sync --extra eval       # AVEX evaluation
-uv sync --extra notebooks  # Jupyter + matplotlib (for src/viewer/)
+uv sync --all-extras       # install all optional extras (eval, notebooks, dac, dev)
+uv sync --extra eval       # AVEX pretrained classifier evaluation
+uv sync --extra notebooks  # Jupyter kernel (ipykernel) for notebooks/
 uv sync --extra dac        # Descript Audio Codec (DAC)
+uv sync --extra dev        # pytest
 ```
 
 > **Note:** `pyproject.toml` forces `protobuf>=3.20.2` via `[tool.uv] override-dependencies` to resolve a version conflict between `descript-audiotools` (`protobuf<3.20`) and `avex` (`protobuf>=3.20.2`).
@@ -53,4 +63,52 @@ pip install -r requirements.txt
 ```
 
 
+## Run 
+
+### 1. Extract & Prepare Dataset
+
+Denoising code, pipelines, and setup are adapted from the **taiprimates bio-acoustics codebase**, with all original training work and setup developed by its authors.
+
+
+#### a. Denoising
+To extract and denoise from the DataTaiNationalPark VocalSequence dataset use:
+
+```bash
+primate-extract # or
+python src/dataset/extract_denoise.py 
+```
+
+The default configuration returns a dataset called `clips_denoised_075` in `data/` according to the configuration in[`config/dataset/extract_denoised`](./configs/dataset/extract_denoise.yaml).
+
+Note that it creates already train, test and validation splits (as a column in the CSV) according to stratified greedy deficit assignment, such that all `(species, calltype)` are represented in each split of the dataset.
+
+Refer to [docs/dataset.md](./docs/dataset.md) for more information.
+
+#### b. MixIt Audio separation
+
+Denoisign alone some general noise, but it is insufficient to remove stationary frequency bands from other animal sounds or the wind. 
+
+Run the `mixit_m8_tai` sound separator from `TaiPrimates` on the entire dataset using
+
+```bash
+primate-mixit # or
+python src/dataset/extract_mixit.py 
+```
+
+The default configuration returns a the sound-separated dataset in  `clips_mixit` in `data/` according to the configuration in[`config/dataset/extract_mixit`](./configs/dataset/extract_mixit.yaml).
+
+Refer to [docs/dataset.md](./docs/dataset.md) for more information. 
+
+
+## Documentation 
+
+Check [docs](docs/) for full code documentation with implementations details and usage of commands.
+
+> Use [Google styleguide](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings) formatting for docstrings
+
+Produce the HTML docs in `docs/api` by running
+
+```bash 
+uv run --with pdoc pdoc --docformat google -o docs/api codec dataset dit eval monitoring utils viewer    
+```
 

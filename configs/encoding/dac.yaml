@@ -1,0 +1,30 @@
+# Dataset encoding configuration for Descript Audio Codec (DAC, 24 kHz mono, d_lat=1024)
+#
+# Usage:
+#   python src/dataset/encode.py --config-name dac
+#   python src/dataset/encode.py --config-name dac max_items=20
+
+device: auto
+
+codec: dac
+codec_kwargs:
+  model_type: 24khz
+
+clips_dir: data/clips_mixit
+delimiter: ";"
+cache: data/latents/latents_dac.pt
+max_sec: 3.0
+max_items: null
+val_ratio: 0.15
+test_ratio: 0.15
+group_by_source: true
+seed: 42
+
+hydra:
+  run:
+    dir: out/logs
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log

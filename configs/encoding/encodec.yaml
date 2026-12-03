@@ -1,0 +1,30 @@
+# Dataset encoding configuration for Meta EnCodec (24 kHz mono, 75 Hz, d_lat=128)
+#
+# Usage:
+#   python src/dataset/encode.py --config-name encodec
+#   python src/dataset/encode.py --config-name encodec max_items=20
+
+device: auto
+
+codec: encodec
+codec_kwargs:
+  bandwidth: 6.0
+
+clips_dir: data/clips_mixit
+delimiter: ";"
+cache: data/latents/latents_encodec.pt
+max_sec: 3.0
+max_items: null
+val_ratio: 0.15
+test_ratio: 0.15
+group_by_source: true
+seed: 42
+
+hydra:
+  run:
+    dir: out/logs
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log
