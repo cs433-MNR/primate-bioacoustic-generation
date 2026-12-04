@@ -1,0 +1,75 @@
+# Full fine-tuning of F5-TTS v1 Base on the extracted Taï primate calls.
+#
+#   uv sync --extra f5tts --extra eval
+#   uv run python src/f5tts/generate.py generation.ckpt=null generation.tag=original   # original model
+#   uv run python src/f5tts/train.py train.max_steps=20 train.out_dir=out/f5tts_smoke  # smoke test
+#   uv run python src/f5tts/train.py                                                   # full fine-tune
+#   uv run python src/f5tts/generate.py                                                # fine-tuned model
+#
+# Any key can be overridden as `a.b=value`, or pass `--config other.yaml`.
+
+device: auto
+
+data:
+  clips_dir: data/clips_mixit       # output of `primate-mixit` (or data/clips_denoised_075)
+  min_pair_count: 0                 # drop (species, calltype) pairs rarer than this (all splits)
+  max_sec: 3.0                      # safety crop; calls are mostly < 1 s
+
+model:
+  pretrained: hf://SWivid/F5-TTS/F5TTS_v1_Base/model_1250000.safetensors   # or a local .safetensors/.pt
+  vocab_file: null                  # null = vocab.txt shipped with f5-tts (must match the checkpoint)
+  vocoder: charactr/vocos-mel-24khz # HF id or local folder (config.yaml + pytorch_model.bin)
+  arch: null                        # null = F5TTS_v1_Base (dim 1024, depth 22, heads 16, ...)
+
+text:
+  # The label is given to F5's character encoder. Keep it SHORT: F5 truncates the text to the
+  # number of mel frames (a 0.3 s call is ~28 frames).
+  template: "{species} {calltype}"  # -> "atys alarm", "campbelli watch call"
+  species_text: {}                  # e.g. {Polykomus: "colobus"}
+  calltype_text: {}                 # e.g. {Watch Call: "watch"}
+
+train:
+  out_dir: out/f5tts_full
+  precision: bf16                   # autocast dtype: bf16 | fp16 | fp32 (master weights are fp32)
+  optimizer: adamw                  # adamw | adamw8bit (`uv add bitsandbytes`)
+  lr: 1e-5                          # F5 pretraining used 7.5e-5; fine-tuning wants much lower
+  weight_decay: 1e-2
+  warmup_steps: 200
+  epochs: 50
+  max_steps: null                   # stop after this many optimizer steps (smoke tests)
+  batch_size: 32                    # clips are short; lower it if you run out of memory
+  grad_clip: 1.0
+  ema_decay: 0.999                  # 0 disables (saves ~1.3 GB)
+  grad_checkpointing: false
+  # F5's own training knobs (CFM defaults)
+  infill_frac: [0.7, 1.0]           # fraction of each clip that is masked and predicted
+  audio_drop_prob: 0.3              # drop the audio context (lets the model generate from text alone)
+  cond_drop_prob: 0.2               # drop text + audio (classifier-free guidance)
+  balanced_alpha: 0.5               # tempered class-balanced sampling (same as the DiT)
+  balanced_min_count: 10
+  num_workers: 2
+  log_every: 20
+  val_every: 1                      # epochs
+  save_every: 10                    # epochs (~0.7 GB per checkpoint)
+  preview_every: 5                  # epochs, 0 disables
+  preview_seconds: 0.8
+  preview_pairs:
+    - [Diana, Alarm]
+    - [Atys, Alarm]
+  seed: 42
+
+generation:
+  ckpt: ${train.out_dir}/best.pt    # null = original F5-TTS v1 Base
+  tag: finetuned                    # use e.g. `original` with ckpt=null
+  out_dir: out/f5tts_samples/${generation.tag}_${generation.prompt_mode}
+  prompt_mode: none                 # none = label text only | clip = continue a real train call of the same pair
+  pairs: null                       # null = every (species, calltype) pair present in train
+  n_per_pair: 8
+  batch_size: 16
+  duration: data                    # "data" = durations of real train calls of that pair, or seconds (float)
+  steps: 32                         # ODE steps (F5 default 32)
+  cfg_strength: 2.0                 # F5 default
+  sway_sampling_coef: -1.0          # F5 default
+  precision: fp32                   # fp32 is safest for sampling; bf16 is faster
+  seed: 0
+  eval_avex: true                   # needs `uv sync --extra eval`

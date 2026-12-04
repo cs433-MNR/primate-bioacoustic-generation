@@ -1,0 +1,74 @@
+# Full fine-tuning of VampNet (masked acoustic token model on LAC codec tokens).
+#
+#   uv sync --extra vampnet --extra eval
+#   uv run python src/vampnet/generate.py generation.coarse_ckpt=null generation.c2f_ckpt=null generation.tag=original
+#   uv run python src/vampnet/train.py train.max_steps=20 train.out_dir=out/vampnet_smoke   # smoke test
+#   uv run python src/vampnet/train.py                 # 1. coarse stage
+#   uv run python src/vampnet/train.py stage=c2f       # 2. coarse-to-fine stage (optional but better audio)
+#   uv run python src/vampnet/generate.py              # fine-tuned model
+#
+# Any key can be overridden as `a.b=value`, or pass `--config other.yaml`.
+
+device: auto
+stage: coarse                       # coarse | c2f
+
+data:
+  clips_dir: data/clips_mixit       # output of `primate-mixit` (or data/clips_denoised_075)
+  min_pair_count: 0
+  window_sec: 3.0                   # every clip is zero-padded to this window before LAC encoding
+  token_cache_dir: data/vampnet_tokens   # LAC tokens are encoded once and cached here (null = no cache)
+
+model:
+  codec: hf://hugggof/vampnet/codec.pth     # LAC, 44.1 kHz, 14 codebooks
+  coarse: hf://hugggof/vampnet/coarse.pth   # original VampNet (music). WhAM: /path/to/wham/coarse.pth
+  c2f: hf://hugggof/vampnet/c2f.pth
+
+finetune:
+  label_ctrl: true                  # add the (species, calltype, active-frames) control
+  cfg_dropout_prob: 0.2             # control dropout for classifier-free guidance (VampNet default)
+
+train:
+  out_dir: out/vampnet_${stage}
+  precision: bf16                   # autocast dtype: bf16 | fp16 | fp32 (master weights are fp32)
+  optimizer: adamw                  # adamw | adamw8bit (`uv add bitsandbytes`)
+  lr: 1e-5                          # VampNet pretraining used 1e-3 with Noam warmup; fine-tuning wants much lower
+  weight_decay: 1e-2
+  warmup_steps: 200
+  epochs: 50
+  max_steps: null
+  batch_size: 16
+  grad_clip: 1.0
+  ema_decay: 0.999                  # 0 disables (saves ~1.3 GB for coarse)
+  label_smoothing: 0.1              # VampNet default
+  loss_on_valid_only: false         # true = ignore tokens after the end of the call (the silence padding)
+  balanced_alpha: 0.5               # tempered class-balanced sampling (same as the DiT)
+  balanced_min_count: 10
+  num_workers: 2
+  log_every: 20
+  val_every: 1
+  save_every: 10                    # epochs (~0.7 GB per coarse checkpoint)
+  preview_every: 5                  # epochs, 0 disables
+  preview_steps: 24
+  preview_pairs:
+    - [Diana, Alarm]
+    - [Atys, Alarm]
+  seed: 42
+
+generation:
+  coarse_ckpt: out/vampnet_coarse/best.pt   # null = original coarse model
+  c2f_ckpt: out/vampnet_c2f/best.pt         # null = original c2f model (fine if you only fine-tuned coarse)
+  tag: finetuned                            # e.g. `original` with both ckpts null
+  out_dir: out/vampnet_samples/${generation.tag}_${generation.prompt_mode}
+  prompt_mode: none                 # none = labels only | vamp = VampNet's periodic prompt from a real train call
+  vamp_period: 7                    # vamp: keep tokens every N frames (VampNet default 7)
+  vamp_keep_codebooks: 1            # vamp: how many of the lowest codebooks are kept at those frames
+  pairs: null                       # null = every (species, calltype) pair present in train
+  n_per_pair: 8
+  batch_size: 8
+  duration: data                    # "data" = durations of real train calls of that pair, or seconds (float)
+  coarse_steps: 24
+  c2f_steps: 2                      # VampNet default
+  cfg_scale: 3.0                    # only used if the model has the label control
+  temperature: 1.0
+  seed: 0
+  eval_avex: true
