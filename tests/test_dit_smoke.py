@@ -46,6 +46,12 @@ def test_dit_forward_hard_soft_and_hidden_layer():
     assert v_pred.shape == (B, T, D_lat)
     assert h0.shape == (B, T, 16)
 
+    # Parameter count summary
+    counts = model.parameter_counts()
+    assert counts["total"] == sum(p.numel() for p in model.parameters())
+    assert counts["trainable"] == counts["total"]
+    assert counts["blocks"] > 0 and counts["in_proj"] > 0 and counts["out_proj"] > 0
+
 
 @pytest.mark.parametrize("t_sampling", ["mixed", "uniform", "logit_normal"])
 def test_flow_matching_loss_and_backward(t_sampling: str):

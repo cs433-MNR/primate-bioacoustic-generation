@@ -112,3 +112,12 @@ Produce the HTML docs in `docs/api` by running
 uv run --with pdoc pdoc --docformat google -o docs/api codec dataset dit eval monitoring utils viewer    
 ```
 
+
+## Tests
+
+A series of smoke tests to run before execution of the codebase to assure correct working can be found in `tests/` folder. To run all of them use:
+
+```bash
+uv run pytest
+```
+
