@@ -73,12 +73,12 @@ train:
   ckpt: out/tangoflux/tangoflux_lora.pt
   ckpt_dir: out/tangoflux/checkpoints
   resume: null                    # optional adapter checkpoint path to resume training from
-  epochs: 60
+  epochs: 80
   # MPS default: batch_size=4 x grad_accum_steps=8 -> effective batch 32.
   # CUDA 24GB: batch_size=8, grad_accum_steps=4 (or 16 x 2).
   # CUDA 40GB+: batch_size=16 or 32, grad_accum_steps=2 or 1.
-  batch_size: 4
-  grad_accum_steps: 8
+  batch_size: 8
+  grad_accum_steps: 4
   # MPS default: "no" (fp32 avoids MPS bf16/fp16 op instability).
   # CUDA (Ampere+ A100/L4/4090): "bf16" | older CUDA (T4/V100): "fp16" | "auto": bf16 on supported CUDA else fp32.
   mixed_precision: "bf16"
