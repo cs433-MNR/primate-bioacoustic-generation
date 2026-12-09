@@ -1,9 +1,23 @@
-"""Smoke tests for `eval.gmm` latent pooling and density/classification evaluation."""
+"""Smoke tests for `eval.gmm` and `eval.metrics`."""
 
 import numpy as np
 import torch
 
 from eval.gmm import LatentGaussianMixture, pool_latents
+from eval.metrics import (
+    ACOUSTIC_FEATURE_KEYS,
+    acoustic_feature_distances,
+    cosine_similarity_metrics,
+    density_and_coverage,
+    distribution_metrics,
+    extract_acoustic_features,
+    extract_avex_embeddings,
+    frechet_distance,
+    jensen_shannon_divergence,
+    memorization_metrics,
+    mmd_rbf,
+    number_of_different_bins,
+)
 
 
 def test_pool_latents_respects_padding_mask():
@@ -60,3 +74,139 @@ def test_latent_gmm_fit_predict_and_evaluate():
     res = gmm.evaluate(X, y, masks=masks)
     assert res["accuracy"] == 1.0
     assert res["mean_true_prob"] > 0.95
+
+
+def test_distribution_metrics_identical_vs_shifted_and_mode_collapse():
+    rng = np.random.default_rng(0)
+    real = rng.normal(loc=0.0, scale=1.0, size=(60, 16))
+    gen_good = rng.normal(loc=0.0, scale=1.0, size=(60, 16))
+    gen_shifted = rng.normal(loc=5.0, scale=1.0, size=(60, 16))
+    # Mode-collapsed generator: all points clustered tightly around a single real point
+    gen_collapsed = real[0:1] + rng.normal(loc=0.0, scale=0.01, size=(60, 16))
+
+    m_same = distribution_metrics(real, real, k=5)
+    assert m_same["fd"] < 1e-4
+    assert m_same["mmd"] < 1e-4
+
+    m_good = distribution_metrics(real, gen_good, k=5)
+    m_shift = distribution_metrics(real, gen_shifted, k=5)
+    assert m_good["fd"] < m_shift["fd"]
+    assert m_good["mmd"] < m_shift["mmd"]
+    assert m_good["precision"] > m_shift["precision"]
+    assert m_good["density"] > m_shift["density"]
+    assert m_good["coverage"] > m_shift["coverage"]
+
+    # Mode collapse should have high density/precision but low coverage/recall
+    dc_col = density_and_coverage(real, gen_collapsed, k=5)
+    assert dc_col["precision"] > 0.9
+    assert dc_col["coverage"] < 0.35
+    assert dc_col["recall"] < 0.35
+
+    # Direct function sanity with torch tensors + cosine-space normalize=True
+    assert frechet_distance(torch.from_numpy(real), torch.from_numpy(gen_good)) >= 0.0
+    assert mmd_rbf(torch.from_numpy(real), torch.from_numpy(gen_good)) >= 0.0
+
+    m_cos_same = distribution_metrics(real, real * 3.0, k=5, metric="cosine", normalize=True)
+    assert m_cos_same["fd"] < 1e-4
+    assert m_cos_same["mmd"] < 1e-4
+
+    # Cosine similarity metrics (small-batch friendly + mode collapse check)
+    cs_good = cosine_similarity_metrics(real, gen_good)
+    cs_col = cosine_similarity_metrics(real, gen_collapsed)
+    assert cs_good["gen_pairwise_cos_dist"] > 0.5
+    assert cs_col["gen_pairwise_cos_dist"] < 0.01  # collapsed -> near-zero pairwise distance
+    assert cs_col["mean_nn_real_cos_dist"] < 0.01  # sits right on real[0]
+
+    # NDB & JSD: identical == 0, i.i.d. low, mode-collapsed high
+    ndb_same = number_of_different_bins(real, real, n_bins=10, random_state=0)
+    ndb_good = number_of_different_bins(real, gen_good, n_bins=10, random_state=0)
+    ndb_col = number_of_different_bins(real, gen_collapsed, n_bins=10, random_state=0)
+    assert ndb_same["ndb"] == 0.0
+    assert ndb_good["ndb_over_k"] < ndb_col["ndb_over_k"]
+    assert ndb_col["ndb_over_k"] > 0.5
+
+    jsd_same = jensen_shannon_divergence(real, real, n_bins=10, random_state=0)
+    jsd_good = jensen_shannon_divergence(real, gen_good, n_bins=10, random_state=0)
+    jsd_col = jensen_shannon_divergence(real, gen_collapsed, n_bins=10, random_state=0)
+    assert jsd_same < 1e-8
+    assert jsd_good < jsd_col
+
+
+def test_memorization_metrics_copy_vs_generalization():
+    rng = np.random.default_rng(1)
+    train = rng.normal(size=(50, 32))
+    test = rng.normal(size=(50, 32))
+
+    # Case 1: Memorized copies of training clips (+ tiny jitter)
+    gen_copy = train[:20] + rng.normal(scale=0.005, size=(20, 32))
+    mem_copy = memorization_metrics(train, test, gen_copy, copy_threshold=0.95, return_per_sample=True)
+    assert mem_copy["copy_rate"] == 1.0
+    assert mem_copy["gen_gap"] > 0.3
+    assert mem_copy["dist_ratio"] < 0.2
+    assert np.array_equal(mem_copy["nn_train_idx"], np.arange(20))
+
+    # Case 2: Independent i.i.d. samples from the same distribution (generalizing)
+    gen_iid = rng.normal(size=(40, 32))
+    mem_iid = memorization_metrics(train, test, gen_iid, copy_threshold=0.95)
+    assert mem_iid["copy_rate"] == 0.0
+    assert abs(mem_iid["gen_gap"]) < 0.15
+    assert 0.7 < mem_iid["dist_ratio"] < 1.3
+
+
+def test_acoustic_features_hf_band_and_duration():
+    sr_44k = 44100
+    sr_16k = 16000
+    t_44k = np.arange(int(2.0 * sr_44k)) / sr_44k
+    t_16k = np.arange(int(2.0 * sr_16k)) / sr_16k
+
+    # 1.0s active tone at 12 kHz (above 8 kHz cutoff) followed by 1.0s silence
+    hf_clip = np.zeros_like(t_44k, dtype=np.float32)
+    hf_clip[:sr_44k] = 0.5 * np.sin(2.0 * np.pi * 12000.0 * t_44k[:sr_44k])
+
+    # 1.0s active tone at 2 kHz (below 8 kHz cutoff) at 16 kHz
+    lf_clip = np.zeros_like(t_16k, dtype=np.float32)
+    lf_clip[:sr_16k] = 0.5 * np.sin(2.0 * np.pi * 2000.0 * t_16k[:sr_16k])
+
+    f_hf = extract_acoustic_features([(hf_clip, sr_44k)], hf_cutoff_hz=8000.0)
+    f_lf = extract_acoustic_features([(lf_clip, sr_16k)], hf_cutoff_hz=8000.0)
+
+    assert set(f_hf.keys()) == set(ACOUSTIC_FEATURE_KEYS)
+    assert f_hf["hf_energy_ratio"][0] > 0.9
+    assert f_lf["hf_energy_ratio"][0] == 0.0
+    assert abs(f_hf["spectral_centroid_hz"][0] - 12000.0) < 300.0
+    assert abs(f_lf["spectral_centroid_hz"][0] - 2000.0) < 200.0
+    assert abs(f_hf["active_duration_s"][0] - 1.0) < 0.08
+    assert f_hf["spectral_flatness"][0] < 0.1  # pure sinusoid -> very tonal
+
+    # Self-distance must be 0; cross-distance must be large; duration MAE should be near 0
+    d_same = acoustic_feature_distances(
+        [(hf_clip, sr_44k), (hf_clip, sr_44k)],
+        [(hf_clip, sr_44k), (hf_clip, sr_44k)],
+        requested_duration=1.0,
+    )
+    assert d_same["w1_spectral_centroid_hz"] == 0.0
+    assert d_same["w1_hf_energy_ratio"] == 0.0
+    assert d_same["duration_mae_s"] < 0.08
+
+    d_diff = acoustic_feature_distances(
+        [(hf_clip, sr_44k), (hf_clip, sr_44k)],
+        [(lf_clip, sr_16k), (lf_clip, sr_16k)],
+    )
+    assert d_diff["w1_spectral_centroid_hz"] > 9000.0
+    assert d_diff["w1_hf_energy_ratio"] > 0.9
+
+
+def test_extract_avex_embeddings_accepts_single_or_dict():
+    class _StubClassifier:
+        def embed(self, wavs, sr=None):
+            return np.stack([np.full(8, float(i + 1), dtype=np.float32) for i in range(len(wavs))])
+
+    stub = _StubClassifier()
+    clips = [(np.zeros(1600, dtype=np.float32), 16000), (np.ones(1600, dtype=np.float32), 16000)]
+
+    e_single = extract_avex_embeddings(clips, classifier=stub)
+    e_dict = extract_avex_embeddings(clips, classifiers={"species": stub, "calltype": stub})
+    e_dict_pos = extract_avex_embeddings(clips, classifier={"calltype": stub})
+    assert e_single.shape == (2, 8)
+    assert np.array_equal(e_single, e_dict)
+    assert np.array_equal(e_single, e_dict_pos)
