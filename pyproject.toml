@@ -35,8 +35,8 @@ dac = ["descript-audio-codec"]
 eval = ["avex"]
 notebooks = ["ipykernel", "ipywidgets"]
 dev = ["pytest"]
-f5tts = ["f5-tts>=1.1", "vocos", "safetensors"]
-vampnet = ["descript-audiotools", "einops", "loralib"]
+f5tts = ["f5-tts>=1.1", "vocos", "safetensors", "bitsandbytes"]
+vampnet = ["descript-audiotools", "einops", "loralib", "bitsandbytes"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -55,6 +55,14 @@ override-dependencies = [
 taiprimates = { path = "external/bio-acoustics-main", editable = true }
 encodec = { git = "https://github.com/facebookresearch/encodec.git" }
 descript-audio-codec = { git = "https://github.com/descriptinc/descript-audio-codec.git" }
+# PyPI's Windows torch wheel is CPU-only; use the CUDA build there. Linux/macOS keep PyPI.
+# torchaudio (py3-none stable-ABI wheel, no exact torch pin) stays on PyPI everywhere.
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 
 [project.scripts]
