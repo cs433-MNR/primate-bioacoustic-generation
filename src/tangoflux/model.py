@@ -15,15 +15,13 @@ from utils.types import PathLike
 
 from .backbone import TangoFluxBackbone
 
+# Target audio-stream attention projections only (not `add_*` text-stream projections)
+# so LoRA adapts acoustic synthesis without suppressing pretrained text/class conditioning.
 DEFAULT_LORA_TARGET_MODULES: tuple[str, ...] = (
     "to_q",
     "to_k",
     "to_v",
     "to_out.0",
-    "add_q_proj",
-    "add_k_proj",
-    "add_v_proj",
-    "to_add_out",
 )
 
 

@@ -33,7 +33,7 @@ from .prompts import (
     make_primate_prompt,
     resolve_condition_ids,
 )
-from .trainer import train
+from .trainer import measure_conditioning_sensitivity, train
 
 __all__ = [
     "DurationEmbedder",
@@ -58,6 +58,7 @@ __all__ = [
     "maybe_pad_latents",
     "tangoflux_flow_loss",
     "sample_tangoflux_ode",
+    "measure_conditioning_sensitivity",
     "train",
     "LoadedTangoFlux",
     "load_tangoflux_bundle",

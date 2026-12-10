@@ -11,6 +11,7 @@ defaults:
 
 model:
   use_class_residuals: true
+  use_class_tokens: true          # inject orthogonal (species, calltype) tokens into joint attention + AdaLN
 
 train:
   ckpt: out/tangoflux_hybrid/tangoflux_hybrid.pt

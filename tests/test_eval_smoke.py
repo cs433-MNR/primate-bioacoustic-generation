@@ -13,10 +13,9 @@ from eval.metrics import (
     extract_acoustic_features,
     extract_avex_embeddings,
     frechet_distance,
-    jensen_shannon_divergence,
     memorization_metrics,
     mmd_rbf,
-    number_of_different_bins,
+    ndb_and_jsd,
 )
 
 
@@ -118,18 +117,13 @@ def test_distribution_metrics_identical_vs_shifted_and_mode_collapse():
     assert cs_col["mean_nn_real_cos_dist"] < 0.01  # sits right on real[0]
 
     # NDB & JSD: identical == 0, i.i.d. low, mode-collapsed high
-    ndb_same = number_of_different_bins(real, real, n_bins=10, random_state=0)
-    ndb_good = number_of_different_bins(real, gen_good, n_bins=10, random_state=0)
-    ndb_col = number_of_different_bins(real, gen_collapsed, n_bins=10, random_state=0)
-    assert ndb_same["ndb"] == 0.0
-    assert ndb_good["ndb_over_k"] < ndb_col["ndb_over_k"]
-    assert ndb_col["ndb_over_k"] > 0.5
-
-    jsd_same = jensen_shannon_divergence(real, real, n_bins=10, random_state=0)
-    jsd_good = jensen_shannon_divergence(real, gen_good, n_bins=10, random_state=0)
-    jsd_col = jensen_shannon_divergence(real, gen_collapsed, n_bins=10, random_state=0)
-    assert jsd_same < 1e-8
-    assert jsd_good < jsd_col
+    nj_same = ndb_and_jsd(real, real, n_bins=10, random_state=0)
+    nj_good = ndb_and_jsd(real, gen_good, n_bins=10, random_state=0)
+    nj_col = ndb_and_jsd(real, gen_collapsed, n_bins=10, random_state=0)
+    assert nj_same["ndb"] == 0.0 and nj_same["jsd"] < 1e-8
+    assert nj_good["jsd"] < nj_col["jsd"]
+    assert nj_good["ndb_over_k"] < nj_col["ndb_over_k"]
+    assert nj_col["ndb_over_k"] > 0.5
 
 
 def test_memorization_metrics_copy_vs_generalization():
