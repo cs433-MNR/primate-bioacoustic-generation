@@ -50,15 +50,13 @@ model:
   lora_r: 16
   lora_alpha: 16
   lora_dropout: 0.05
+  # Adapt audio-stream projections only (preserve pretrained `add_*` text-stream projections
+  # to prevent LoRA from suppressing text/class conditioning into an unconditional average).
   lora_target_modules:
     - to_q
     - to_k
     - to_v
     - to_out.0
-    - add_q_proj
-    - add_k_proj
-    - add_v_proj
-    - to_add_out
   unfreeze_fc: true               # adapts pooled text -> AdaLN projection for primate taxonomy
   unfreeze_duration_embedder: false
   # Option A (false, default): text + duration conditioning only.
@@ -83,16 +81,17 @@ train:
   # CUDA (Ampere+ A100/L4/4090): "bf16" | older CUDA (T4/V100): "fp16" | "auto": bf16 on supported CUDA else fp32.
   mixed_precision: "bf16"
   lr: 1e-4
+  class_adapter_lr_mult: 5.0      # Option B class_adapter learns 5x faster than LoRA to separate classes cleanly
   weight_decay: 1e-2
   betas: [0.9, 0.999]
   warmup_ratio: 0.05
   eta_min: 1e-6
   grad_clip: 1.0
   cfg_drop: 0.15
-  pad_loss_weight: 0.0            # 0.0 = strict masked loss on valid frames; try 0.05 to encourage post-call silence
+  pad_loss_weight: 0.15           # per-clip weighted silence anchor (valid : pad = 1 : 0.15); keeps frames [valid:645] calibrated
   t_sampling: logit_normal        # logit_normal (TangoFlux default), mixed, or uniform
   ema_decay: 0.995
-  sampler_alpha: 0.5
+  sampler_alpha: 0.75             # stronger class balancing against Diana / Alarm dominance
   sampler_min_count: 10
   # MPS/macOS default: 0 (avoids spawn/fork overhead). CUDA Linux: 2 or 4.
   num_workers: 0

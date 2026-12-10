@@ -162,6 +162,75 @@ def evaluate_loss(
     return total_loss / max(1, total_samples)
 
 
+@torch.no_grad()
+def measure_conditioning_sensitivity(
+    model: TangoFluxLoRAModel,
+    prompt_cache: PromptEmbeddingCache,
+    *,
+    seq_len: int,
+    d_lat: int,
+    device: DeviceLike,
+    seed: int = 42,
+    autocast_ctx=nullcontext,
+) -> dict[str, float]:
+    """Measure relative velocity difference across distinct classes and vs. unconditional.
+
+    Guards against conditioning collapse during fine-tuning:
+    - `cond_sep_rel`: `||v(Diana/Alarm) - v(Badius/Copulation)|| / ||v(Diana/Alarm)||`
+      on the first vocalization window (`min(65, seq_len)` frames).
+    - `cond_cfg_rel`: `||v(Diana/Alarm) - v(uncond)|| / ||v(Diana/Alarm)||`.
+    """
+    model.eval()
+    dev = str(device)
+    gen = torch.Generator(device="cpu").manual_seed(int(seed))
+    x_t = torch.randn((1, int(seq_len), int(d_lat)), generator=gen, dtype=torch.float32).to(dev)
+    t = torch.tensor([0.5], device=dev, dtype=torch.float32)
+    dur = torch.tensor([3.0], device=dev, dtype=torch.float32)
+
+    sp_a_idx = CLASSES.index("Diana") if "Diana" in CLASSES else 0
+    ct_a_idx = CALL_TYPES.index("Alarm") if "Alarm" in CALL_TYPES else 0
+    sp_b_idx = CLASSES.index("Badius") if "Badius" in CLASSES else min(1, model.n_species - 1)
+    ct_b_idx = CALL_TYPES.index("Copulation") if "Copulation" in CALL_TYPES else min(2, model.n_calls - 1)
+
+    sp_a = torch.tensor([sp_a_idx], device=dev, dtype=torch.long)
+    ct_a = torch.tensor([ct_a_idx], device=dev, dtype=torch.long)
+    sp_b = torch.tensor([sp_b_idx], device=dev, dtype=torch.long)
+    ct_b = torch.tensor([ct_b_idx], device=dev, dtype=torch.long)
+    sp_u = torch.tensor([model.n_species], device=dev, dtype=torch.long)
+    ct_u = torch.tensor([model.n_calls], device=dev, dtype=torch.long)
+
+    h_a, m_a = prompt_cache.lookup(sp_a, ct_a)
+    h_b, m_b = prompt_cache.lookup(sp_b, ct_b)
+    h_u, m_u = prompt_cache.lookup_unconditional(1)
+
+    x_3 = x_t.expand(3, -1, -1)
+    t_3 = t.expand(3)
+    d_3 = dur.expand(3)
+    h_3 = torch.cat([h_a, h_b, h_u], dim=0)
+    m_3 = torch.cat([m_a, m_b, m_u], dim=0)
+    sp_3 = torch.cat([sp_a, sp_b, sp_u], dim=0) if model.use_class_residuals else None
+    ct_3 = torch.cat([ct_a, ct_b, ct_u], dim=0) if model.use_class_residuals else None
+
+    with autocast_ctx():
+        v_all = model(
+            hidden_states=x_3,
+            timestep=t_3,
+            encoder_hidden_states=h_3,
+            boolean_encoder_mask=m_3,
+            duration=d_3,
+            species=sp_3,
+            calltype=ct_3,
+        ).float()
+
+    win = min(65, int(seq_len))
+    v_a, v_b, v_u = v_all[0, :win], v_all[1, :win], v_all[2, :win]
+    denom = float(v_a.norm().item()) + 1e-8
+    return {
+        "cond_sep_rel": float((v_a - v_b).norm().item()) / denom,
+        "cond_cfg_rel": float((v_a - v_u).norm().item()) / denom,
+    }
+
+
 def train(
     cfg: ConfigSource,
     *,
@@ -312,21 +381,37 @@ def train(
 
     epochs = int(train_cfg.epochs)
     lr = float(train_cfg.lr)
+    class_adapter_lr_mult = float(train_cfg.get("class_adapter_lr_mult", 5.0))
     weight_decay = float(train_cfg.get("weight_decay", 1e-2))
     betas = tuple(float(b) for b in train_cfg.get("betas", (0.9, 0.999)))
     warmup_ratio = float(train_cfg.get("warmup_ratio", 0.05))
     eta_min = float(train_cfg.get("eta_min", 1e-6))
     grad_clip = float(train_cfg.get("grad_clip", 1.0))
     cfg_drop = float(train_cfg.get("cfg_drop", 0.15))
-    pad_loss_weight = float(train_cfg.get("pad_loss_weight", 0.0))
+    pad_loss_weight = float(train_cfg.get("pad_loss_weight", 0.15))
     t_sampling = str(train_cfg.get("t_sampling", "logit_normal"))
     save_every = int(train_cfg.get("save_every", 10))
     val_every = int(train_cfg.get("val_every", 1))
     val_seed = int(train_cfg.get("val_seed", 42))
 
-    trainable_params = model.trainable_parameters()
+    base_trainable: list[nn.Parameter] = []
+    class_trainable: list[nn.Parameter] = []
+    for name, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        if name.startswith("class_adapter."):
+            class_trainable.append(p)
+        else:
+            base_trainable.append(p)
+    trainable_params = base_trainable + class_trainable
+
+    param_groups: list[dict[str, Any]] = []
+    if base_trainable:
+        param_groups.append({"params": base_trainable, "lr": lr})
+    if class_trainable:
+        param_groups.append({"params": class_trainable, "lr": lr * class_adapter_lr_mult})
     optimizer = torch.optim.AdamW(
-        trainable_params, lr=lr, weight_decay=weight_decay, betas=betas
+        param_groups, lr=lr, weight_decay=weight_decay, betas=betas
     )
     steps_per_epoch = max(1, math.ceil(len(loader) / grad_accum_steps))
     total_optim_steps = epochs * steps_per_epoch
@@ -398,6 +483,7 @@ def train(
         "effective_batch_size": batch_size * grad_accum_steps,
         "mixed_precision": amp_mode,
         "lr": lr,
+        "class_adapter_lr_mult": class_adapter_lr_mult,
         "cfg_drop": cfg_drop,
         "pad_loss_weight": pad_loss_weight,
         "ema_decay": ema_decay,
@@ -496,15 +582,35 @@ def train(
                         autocast_ctx=autocast_ctx,
                     )
 
+            cond_diag: Optional[dict[str, float]] = None
+            diag_every = max(1, save_every) if save_every > 0 else 10
+            if epoch == 1 or epoch == epochs or epoch % diag_every == 0:
+                diag_seq_len = pad_to_max_seq_len if pad_to_max_seq_len is not None else dataset.max_frames
+                with ema.apply_to(model):
+                    cond_diag = measure_conditioning_sensitivity(
+                        model,
+                        prompt_cache,
+                        seq_len=diag_seq_len,
+                        d_lat=d_lat,
+                        device=dev,
+                        seed=val_seed,
+                        autocast_ctx=autocast_ctx,
+                    )
+
             epoch_sec = time.time() - t0
             cur_lr = scheduler.get_last_lr()[0]
             tracked_loss = val_loss if val_loss is not None else avg_loss
             improved = tracked_loss < best_loss
 
-            if epoch == 1 or epoch % 5 == 0 or improved:
+            if epoch == 1 or epoch % 5 == 0 or improved or cond_diag is not None:
                 val_str = f" | val_loss={val_loss:.5f}" if val_loss is not None else ""
+                cond_str = (
+                    f" | cond_sep={cond_diag['cond_sep_rel']:.3f} cfg_rel={cond_diag['cond_cfg_rel']:.3f}"
+                    if cond_diag is not None
+                    else ""
+                )
                 print(
-                    f"Epoch {epoch:04d}/{epochs} | loss={avg_loss:.5f}{val_str} | "
+                    f"Epoch {epoch:04d}/{epochs} | loss={avg_loss:.5f}{val_str}{cond_str} | "
                     f"gnorm={avg_gnorm:.3f} | lr={cur_lr:.2e} | {epoch_sec:.1f}s"
                 )
 
@@ -575,6 +681,9 @@ def train(
                 metrics["val/best_loss"] = best_loss
             else:
                 metrics["train/best_loss"] = best_loss
+            if cond_diag is not None:
+                metrics["val/cond_sep_rel"] = cond_diag["cond_sep_rel"]
+                metrics["val/cond_cfg_rel"] = cond_diag["cond_cfg_rel"]
             monitor.log_metrics(metrics, step=epoch)
 
             if preview_codec is not None and monitor.should_sample(epoch):

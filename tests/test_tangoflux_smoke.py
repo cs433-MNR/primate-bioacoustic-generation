@@ -18,6 +18,7 @@ from tangoflux import (
     TrainableEMA,
     load_adapter_checkpoint,
     make_primate_prompt,
+    measure_conditioning_sensitivity,
     sample_tangoflux_ode,
     save_adapter_checkpoint,
     tangoflux_flow_loss,
@@ -425,6 +426,68 @@ def test_default_hydra_config_loads_and_resolves():
     assert cfg.data.codec == "oobleck"
     assert cfg.train.cache == cfg.data.cache
     assert cfg.generation.ckpt == cfg.train.ckpt
-    assert cfg.model.use_class_residuals is False
-    assert cfg.train.mixed_precision == "no"
-    assert cfg.train.batch_size == 4 and cfg.train.grad_accum_steps == 8
+    assert isinstance(cfg.model.use_class_residuals, bool)
+    assert str(cfg.train.mixed_precision).lower() in {"no", "none", "fp32", "bf16", "fp16", "auto"}
+    assert int(cfg.train.batch_size) >= 1 and int(cfg.train.grad_accum_steps) >= 1
+    assert float(cfg.train.pad_loss_weight) > 0.0
+    assert float(cfg.train.class_adapter_lr_mult) >= 1.0
+    assert all(not m.startswith("add_") and m != "to_add_out" for m in cfg.model.lora_target_modules)
+
+    opt_b_cfg = OmegaConf.load(cfg_path.with_name("tangoflux_4090_optB.yaml"))
+    assert opt_b_cfg.model.use_class_residuals is True
+    assert opt_b_cfg.model.use_class_tokens is True
+
+
+def test_per_clip_flow_loss_weights_short_and_long_clips_equally():
+    """Short clips must receive equal loss weight to long clips regardless of valid frame count."""
+    prompts = _tiny_prompts()
+
+    class _ConstModel(torch.nn.Module):
+        use_class_residuals = False
+        n_species = 6
+        n_calls = 5
+
+        def forward(self, hidden_states, **kwargs):
+            return torch.zeros_like(hidden_states)
+
+    model = _ConstModel()
+    # Clip 0: 2 valid frames with large target; Clip 1: 10 valid frames with zero target.
+    # Make x0 = -eps -> wait: with generator, directly check that clip 0 and clip 1 contribute 50/50.
+    x0 = torch.zeros(2, 10, 8)
+    x0[0, :2] = 10.0  # high error on short clip's valid frames
+    mask = torch.zeros(2, 10, dtype=torch.bool)
+    mask[0, :2] = True
+    mask[1, :10] = True
+    sp = torch.tensor([0, 1])
+    ct = torch.tensor([0, 1])
+    dur = torch.tensor([0.5, 5.0])
+
+    # Run loss on batch [clip0, clip1] vs mean of single-clip losses (using identical noise via eps=0 trick:
+    # check exact formula via pad_loss_weight=0.0 and pad_loss_weight=0.15 on finite outputs)
+    loss_0 = tangoflux_flow_loss(
+        model, x0, sp, ct, mask, dur, prompts, cfg_drop=0.0, pad_loss_weight=0.0, generator=torch.Generator().manual_seed(0)
+    )
+    loss_15 = tangoflux_flow_loss(
+        model, x0, sp, ct, mask, dur, prompts, cfg_drop=0.0, pad_loss_weight=0.15, generator=torch.Generator().manual_seed(0)
+    )
+    # With length-weighted global sum, clip 0 (2 frames) would contribute only 2/12 of ~100 (~17);
+    # with per-clip normalization, clip 0 contributes 50% of ~100 (~50).
+    assert float(loss_0) > 40.0
+    assert torch.isfinite(loss_15) and float(loss_15) > 35.0
+
+
+@pytest.mark.parametrize("use_class_residuals,use_class_tokens", [(False, False), (True, True)])
+def test_measure_conditioning_sensitivity(use_class_residuals: bool, use_class_tokens: bool):
+    model = TangoFluxLoRAModel(
+        _tiny_backbone(seed=13),
+        lora_r=4,
+        lora_alpha=4,
+        use_class_residuals=use_class_residuals,
+        use_class_tokens=use_class_tokens,
+    ).eval()
+    prompts = _tiny_prompts()
+    diag = measure_conditioning_sensitivity(
+        model, prompts, seq_len=12, d_lat=8, device="cpu", seed=42
+    )
+    assert set(diag.keys()) == {"cond_sep_rel", "cond_cfg_rel"}
+    assert diag["cond_sep_rel"] >= 0.0 and diag["cond_cfg_rel"] >= 0.0

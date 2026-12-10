@@ -138,16 +138,26 @@ def tangoflux_flow_loss(
     )
 
     sq_err = (v_pred.float() - v_target.float()).pow(2).mean(dim=-1)  # (B, T_lat), https://github.com/declare-lab/TangoFlux/blob/164420faa2b3f8a28bb013ccde7006422a616fc7/tangoflux/model.py#L467-L473
+    # Normalize per clip first so short vocalizations (e.g., 0.7 s) receive the same
+    # gradient weight as long vocalizations (e.g., 8 s) within the same batch.
+    valid_f = mask.float()
+    valid_mse = (sq_err * valid_f).sum(dim=1) / valid_f.sum(dim=1).clamp(min=1.0)
     if pad_loss_weight <= 0.0:
-        valid_f = mask.float()
-        return (sq_err * valid_f).sum() / valid_f.sum().clamp(min=1.0)
+        return valid_mse.mean()
 
-    weights = torch.where(
-        mask,
-        torch.ones_like(sq_err),
-        torch.full_like(sq_err, float(pad_loss_weight)),
+    # Combine per-clip valid MSE and per-clip silence/padding MSE with constant ratio
+    # 1 : pad_loss_weight regardless of clip length, so 600+ silence frames never drown
+    # out a short 15-frame vocalization while still anchoring frames [valid:645] to silence.
+    pad_f = (~mask).float()
+    pad_count = pad_f.sum(dim=1)
+    pad_mse = (sq_err * pad_f).sum(dim=1) / pad_count.clamp(min=1.0)
+    w = float(pad_loss_weight)
+    per_clip = torch.where(
+        pad_count > 0,
+        (valid_mse + w * pad_mse) / (1.0 + w),
+        valid_mse,
     )
-    return (sq_err * weights).sum() / weights.sum().clamp(min=1.0)
+    return per_clip.mean()
 
 
 @torch.no_grad()
