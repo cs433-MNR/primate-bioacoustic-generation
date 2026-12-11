@@ -182,3 +182,30 @@ def test_cached_latent_dataset_and_loaders(tmp_path: Path):
 
     total_val = sum(x.shape[0] for x, _, _, _ in eval_loader)
     assert total_val == len(val_ds)
+
+    # Raw (unnormalized) latents + duration fallback (cache without orig_num_samples)
+    raw_fallback_ds = CachedLatentDataset(
+        cache_path, split="train", min_pair_count=3, normalize=False, return_duration=True
+    )
+    rx, rsp, rct, rmask, rdur = raw_fallback_ds[0]
+    assert torch.allclose(rx, latents[0])
+    expected_fallback_dur = (max_frames - 2) * 320 / 16000.0
+    assert abs(float(rdur.item()) - expected_fallback_dur) < 1e-6
+    assert abs(raw_fallback_ds.median_duration_for_pair(0, 0) - expected_fallback_dur) < 1e-6
+
+    # Cache with explicit orig_num_samples (within max_frames * stride / sr = 0.24 s)
+    cache_with_dur = tmp_path / "latents_with_dur.pt"
+    orig_samples = torch.full((n_clips,), 3000, dtype=torch.long)  # 0.1875 s at 16 kHz
+    torch.save(
+        {
+            **torch.load(cache_path, map_location="cpu", weights_only=True),
+            "orig_num_samples": orig_samples,
+        },
+        cache_with_dur,
+    )
+    raw_dur_ds = CachedLatentDataset(
+        cache_with_dur, split="train", min_pair_count=3, normalize=False, return_duration=True
+    )
+    _, _, _, _, exact_dur = raw_dur_ds[0]
+    assert abs(float(exact_dur.item()) - 0.1875) < 1e-6
+    assert abs(raw_dur_ds.median_duration_for_pair(0, 0) - 0.1875) < 1e-6

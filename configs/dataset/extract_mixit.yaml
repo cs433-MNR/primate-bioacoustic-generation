@@ -13,7 +13,7 @@ delimiter: ";"
 
 out_dir: data/clips_mixit
 out_raw: data/clips_raw
-save_raw: true
+save_raw: false
 
 # Pretrained MixITSeparator settings (taiprimates.separation, native 22,050 Hz)
 model_name: tai-primates-m8
@@ -27,7 +27,7 @@ min_score: 3.0
 # can apply its own crop/pad window (max_sec=3.0). Set max_dur <= 0 for uncapped extraction.
 call_pad: 0.2
 fade_sec: 0.1
-max_dur: 10.0
+max_dur: 0.0
 target_sr: 22050
 peak_norm: 0.9
 

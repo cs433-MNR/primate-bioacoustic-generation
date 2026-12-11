@@ -51,6 +51,7 @@ descript-audio-codec = { git = "https://github.com/descriptinc/descript-audio-co
 [project.scripts]
 primate-extract = "dataset.extract_denoise:main"
 primate-mixit = "dataset.extract_mixit:main"
+primate-encode = "dataset.encode:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

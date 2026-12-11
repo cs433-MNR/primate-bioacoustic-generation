@@ -241,7 +241,7 @@ def extract_and_separate_dataset(
 
     pad_s = float(pick_config(call_pad, cfg_dict, "call_pad", 0.2))
     fade_s = float(pick_config(fade_sec, cfg_dict, "fade_sec", 0.1))
-    max_clip_raw = pick_config(max_dur, cfg_dict, "max_dur", 10.0)
+    max_clip_raw = pick_config(max_dur, cfg_dict, "max_dur", None)
     max_clip_s = float(max_clip_raw) if max_clip_raw is not None else 0.0
     sr = int(pick_config(target_sr, cfg_dict, "target_sr", 22050))
     peak = float(pick_config(peak_norm, cfg_dict, "peak_norm", 0.9))

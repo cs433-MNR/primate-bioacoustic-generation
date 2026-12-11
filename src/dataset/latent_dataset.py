@@ -28,6 +28,13 @@ class CachedLatentDataset(Dataset):
             If `None`, loads all clips in the cache. Defaults to `None`.
         min_pair_count (int, optional): Minimum total number of clips a `(species, calltype)`
             pair must have in the cache to be kept (`0` keeps all pairs). Defaults to `0`.
+        normalize (bool, optional): If `True`, z-score normalizes latents using the cached
+            training `mean` and `std`. Set to `False` when fine-tuning pretrained models
+            (such as TangoFlux / Stable Audio Open) that expect raw VAE latents.
+            Defaults to `True`.
+        return_duration (bool, optional): If `True`, `__getitem__` yields a 5-tuple
+            `(latent, species, calltype, mask, duration_sec)` instead of a 4-tuple.
+            Defaults to `False`.
 
     Attributes:
         codec_name (str): Name of the codec used to create the cache.
@@ -38,12 +45,15 @@ class CachedLatentDataset(Dataset):
         std (torch.Tensor): Per-channel training latent std `(D_lat,)`.
         split (str | None): Active split filter.
         min_pair_count (int): Minimum total-cache count threshold applied per pair.
+        normalize (bool): Whether latents are z-score normalized.
+        return_duration (bool): Whether `__getitem__` includes clip duration in seconds.
         excluded_pairs (list[tuple[int, int]]): Sorted `(species_id, calltype_id)` pairs
             removed by `min_pair_count`.
-        latents (torch.Tensor): Normalized latents `(N, max_frames, D_lat)`.
+        latents (torch.Tensor): Latent tensors `(N, max_frames, D_lat)` (normalized or raw).
         masks (torch.Tensor): Boolean valid-frame masks `(N, max_frames)`.
         species (torch.Tensor): Species class indices `(N,)`.
         calltypes (torch.Tensor): Calltype class indices `(N,)`.
+        durations (torch.Tensor): Unpadded clip durations in seconds `(N,)`.
         splits (torch.Tensor | None): Split IDs `(N,)` if present in the cache.
     """
 
@@ -52,6 +62,8 @@ class CachedLatentDataset(Dataset):
         cache_path: PathLike,
         split: Optional[str] = None,
         min_pair_count: int = 0,
+        normalize: bool = True,
+        return_duration: bool = False,
     ):
         if split is not None and split not in SPLIT_TO_ID:
             raise ValueError(
@@ -70,12 +82,20 @@ class CachedLatentDataset(Dataset):
         self.std = data["std"]
         self.split = split
         self.min_pair_count = int(min_pair_count)
+        self.normalize = bool(normalize)
+        self.return_duration = bool(return_duration)
 
-        latents = (data["latents"] - self.mean) / self.std # (N, max_frames, D_lat)
+        raw_latents = data["latents"]
+        latents = (raw_latents - self.mean) / self.std if self.normalize else raw_latents # (N, max_frames, D_lat)
         masks = data["masks"]
         species = data["species"]
         calltypes = data["calltypes"]
         splits = data.get("splits", None)
+        orig_num_samples = data.get("orig_num_samples", None)
+        if orig_num_samples is not None:
+            durations = orig_num_samples.float() / float(self.codec_sr)
+        else:
+            durations = masks.sum(dim=1).float() * float(self.codec_stride) / float(self.codec_sr)
 
         keep = torch.ones(len(latents), dtype=torch.bool) # will act as a mask on the latents (N,)
 
@@ -99,12 +119,21 @@ class CachedLatentDataset(Dataset):
         self.masks = masks[keep]
         self.species = species[keep]
         self.calltypes = calltypes[keep]
+        self.durations = durations[keep]
         self.splits = splits[keep] if splits is not None else None
 
     def __len__(self) -> int:
         return len(self.latents)
 
     def __getitem__(self, index: int):
+        if self.return_duration:
+            return (
+                self.latents[index],
+                self.species[index],
+                self.calltypes[index],
+                self.masks[index],
+                self.durations[index],
+            )
         return self.latents[index], self.species[index], self.calltypes[index], self.masks[index]
 
     def median_frames_for_pair(self, species_id: int, calltype_id: int) -> int:
@@ -116,6 +145,14 @@ class CachedLatentDataset(Dataset):
             lengths = self.masks.sum(dim=1)
         med = int(torch.median(lengths.float()).round().item())
         return max(1, min(self.max_frames, med))
+
+    def median_duration_for_pair(self, species_id: int, calltype_id: int) -> float:
+        """Return the median unpadded clip duration in seconds for `(species_id, calltype_id)`."""
+        pair_mask = (self.species == int(species_id)) & (self.calltypes == int(calltype_id))
+        durs = self.durations[pair_mask] if pair_mask.any() else self.durations
+        max_sec = float(self.max_frames * self.codec_stride) / float(self.codec_sr)
+        med = float(torch.median(durs.float()).item())
+        return max(0.05, min(max_sec, med))
 
 
 def make_balanced_loader(
