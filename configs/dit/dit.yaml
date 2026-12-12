@@ -1,11 +1,18 @@
-# Hydra configuration for SmallAudioDiT (data precomputation, training, W&B monitoring, generation)
+# Default Hydra configuration for SmallAudioDiT (data precomputation, training, W&B monitoring, generation)
+#
+# Reproducible presets for the trained models:
+#   --config-name dit_oobleck      -> out/dit_oobleck/      (Oobleck 10s, d=192, L=4, H=4, alpha=0.5, 2.82M params)
+#   --config-name dit_oobleck_256  -> out/dit_oobleck_256/  (Oobleck 10s, d=256, L=6, H=8, alpha=0.75, 7.35M params)
+#   --config-name dit_encodec      -> out/dit_encodec/      (EnCodec 3s,  d=192, L=4, H=4, alpha=0.5, 2.85M params)
+#   --config-name dit_oobleck_repa -> out/dit_oobleck_repa/ (Oobleck 10s + REPA + duration_cond + length_bucketed)
 #
 # Usage examples:
 #   uv run python src/dataset/encode.py --config-name oobleck
-#   uv run python src/dit/trainer.py
+#   uv run python src/dit/trainer.py --config-name dit_oobleck
+#   uv run python src/dit/trainer.py --config-name dit_oobleck_256
+#   uv run python src/dit/trainer.py --config-name dit_encodec
 #   uv run python src/dit/trainer.py data.codec=dac model.d_model=512 model.n_heads=8
-#   uv run python src/dit/trainer.py train.resume=out/dit/checkpoints/dit_oobleck_ep0150.pt train.epochs=500
-#   uv run python src/dit/generation.py generation.species=Diana generation.calltype=Alarm
+#   uv run python src/dit/generation.py --config-name dit_oobleck generation.species=Diana generation.calltype=Alarm
 
 device: auto
 
@@ -13,24 +20,25 @@ data:
   codec: oobleck
   clips_dir: data/clips_mixit
   delimiter: ";"
-  cache: data/latents/latents_${data.codec}.pt
+  cache: data/latents/latents_${data.codec}_10s.pt
   max_sec: 10.0
   val_ratio: 0.15
   test_ratio: 0.15
   group_by_source: true
 
 model:
-  # Compact regularized DiT (~2.2M params) to prevent early overfitting on ~1.9k clips.
-  # For DAC (d_lat=1024), raise to d_model=512+ (n_heads=8) to avoid a rank bottleneck.
-  d_model: 192
-  n_layers: 4
-  n_heads: 4
+  # Default model config (7.35M params on Oobleck d_lat=64). For the lighter 2.82M baseline,
+  # use --config-name dit_oobleck. For DAC (d_lat=1024), raise to d_model=512+ (n_heads=8).
+  d_model: 256
+  n_layers: 6
+  n_heads: 8
   dropout: 0.1
+  use_duration_cond: false        # set true to enable explicit DurationEmbedder conditioning
 
 train:
   cache: ${data.cache}
-  ckpt: out/dit_${data.codec}/dit_${data.codec}.pt
-  ckpt_dir: out/dit_${data.codec}/checkpoints   # independent snapshots: dit_<codec>_ep0050.pt, ep0100.pt, ...
+  ckpt: out/dit_${data.codec}_${model.d_model}/dit_${data.codec}.pt
+  ckpt_dir: out/dit_${data.codec}_${model.d_model}/checkpoints   # independent snapshots: dit_<codec>_ep0050.pt, ep0100.pt, ...
   resume: null                    # optional checkpoint path to resume training from
   epochs: 400
   batch_size: 32
@@ -42,12 +50,25 @@ train:
   cfg_drop: 0.15
   ema_decay: 0.995                # ~2.3-epoch half-life at 59 steps/epoch
   t_sampling: mixed               # 50% Uniform [0, 1] + 50% Logit-Normal
-  sampler_alpha: 0.5
+  sampler_alpha: 0.75
   sampler_min_count: 10
+  length_bucketed: false          # set true for megabatch length-bucketing + dynamic pad trimming
+  bucket_pool_mult: 8
+  pad_multiple: 8
   num_workers: null               # auto: 2 on CUDA, 0 on MPS/CPU
   save_every: 50
   val_every: 1
   val_seed: 42
+
+repa:
+  enabled: false                  # set true + repa.cache=... to enable AVEX/AVES REPA loss
+  cache: null
+  lambda: 0.5
+  layer: null
+  t_min: 0.2
+  t_weighting: linear
+  skip_uncond: true
+  proj_hidden_dim: null
 
 wandb:
   enabled: true
@@ -56,7 +77,7 @@ wandb:
   run_name: dit-${data.codec}-d${model.d_model}-l${model.n_layers}
   mode: online
   sample_every: 50
-  preview_dir: out/dit_${data.codec}/previews/${wandb.run_name}   # saves local .wav previews even when wandb.enabled=false
+  preview_dir: out/dit_${data.codec}_${model.d_model}/previews/${wandb.run_name}   # saves local .wav previews even when wandb.enabled=false
   preview_pairs:
     - [Diana, Alarm]
     - [Badius, Copulation]
@@ -69,7 +90,7 @@ wandb:
 
 generation:
   ckpt: ${train.ckpt}
-  out_dir: out/dit_${data.codec}/audio_out
+  out_dir: out/dit_${data.codec}_${model.d_model}/audio_out
   species: Diana
   calltype: Alarm
   n_samples: 4

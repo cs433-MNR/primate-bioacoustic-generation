@@ -3,7 +3,13 @@
 import pytest
 import torch
 
-from dit import SmallAudioDiT, flow_matching_loss, sample_ode
+from dataset import (
+    CachedLatentDataset,
+    LengthBucketBatchSampler,
+    make_balanced_loader,
+    make_trim_pad_collate,
+)
+from dit import REPAProjector, SmallAudioDiT, flow_matching_loss, repa_alignment_loss, sample_ode
 
 
 def _tiny_dit():
@@ -110,3 +116,163 @@ def test_sample_ode_solvers_cfg_and_sdedit(solver: str):
         solver=solver,
     )
     assert z_edit.shape == shape and torch.all(torch.isfinite(z_edit))
+
+
+def test_duration_conditioning_and_backward_compat():
+    # Default model must NOT have dur_emb (preserves legacy checkpoint state_dict)
+    legacy = _tiny_dit().eval()
+    assert not legacy.use_duration_cond
+    assert not hasattr(legacy, "dur_emb")
+
+    # Duration-conditioned model requires duration and works with sample_ode
+    torch.manual_seed(0)
+    model = SmallAudioDiT(
+        d_lat=8,
+        d_model=16,
+        n_layers=2,
+        n_heads=2,
+        n_species=6,
+        n_calls=5,
+        dropout=0.1,
+        use_duration_cond=True,
+    ).train()
+    assert model.use_duration_cond and hasattr(model, "dur_emb")
+
+    x1 = torch.randn(3, 8, 8)
+    sp = torch.tensor([0, 1, 2])
+    ct = torch.tensor([0, 1, 0])
+    mask = torch.ones(3, 8, dtype=torch.bool)
+    dur = torch.tensor([1.2, 2.5, 4.0])
+
+    with pytest.raises(ValueError, match="duration"):
+        model(x1, torch.tensor([0.5, 0.5, 0.5]), sp, ct, pad_mask=mask)
+
+    loss = flow_matching_loss(model, x1, sp, ct, mask, duration=dur, cfg_drop=0.15)
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert model.dur_emb.mlp[2].weight.grad is not None
+
+    model.eval()
+    z = sample_ode(
+        model,
+        shape=(2, 8, 8),
+        species=torch.tensor([0, 1]),
+        calltype=torch.tensor([0, 2]),
+        steps=2,
+        cfg_species=2.0,
+        cfg_call=1.5,
+        seed=42,
+        device="cpu",
+        duration=2.5,
+    )
+    assert z.shape == (2, 8, 8) and torch.all(torch.isfinite(z))
+
+
+@pytest.mark.parametrize("repa_mode", ["frame", "clip"])
+def test_repa_loss_frame_and_clip_modes(repa_mode: str):
+    torch.manual_seed(0)
+    model = _tiny_dit().train()
+    proj = REPAProjector(in_dim=16, out_dim=32)
+
+    B, T, D_lat = 4, 10, 8
+    x1 = torch.randn(B, T, D_lat)
+    sp = torch.tensor([0, 1, 2, 3])
+    ct = torch.tensor([0, 1, 0, 2])
+    mask = torch.ones(B, T, dtype=torch.bool)
+    mask[:, -3:] = False
+    target = torch.randn(B, T, 32) if repa_mode == "frame" else torch.randn(B, 32)
+
+    total, comps = flow_matching_loss(
+        model,
+        x1,
+        sp,
+        ct,
+        mask,
+        cfg_drop=0.15,
+        repa_target=target,
+        repa_projector=proj,
+        repa_layer=0,
+        repa_lambda=0.5,
+        repa_t_min=0.2,
+        repa_t_weighting="linear",
+        return_components=True,
+    )
+    assert torch.isfinite(total)
+    assert set(comps.keys()) == {"fm", "repa"}
+    total.backward()
+    assert any(p.grad is not None for p in model.parameters())
+    assert any(p.grad is not None for p in proj.parameters())
+
+    # Edge case: all timesteps below t_min -> finite zero REPA loss without NaN
+    h = torch.randn(B, T, 16, requires_grad=True)
+    zero_repa = repa_alignment_loss(
+        h, target, mask, proj, t=torch.full((B,), 0.05), t_min=0.5, t_weighting="linear"
+    )
+    assert torch.isfinite(zero_repa) and zero_repa.item() == 0.0
+
+
+def test_length_bucketed_loader_and_repa_dataset(tmp_path):
+    N, T_max, D_lat, D_repa = 24, 32, 8, 12
+    lengths = torch.tensor([4 + (i % 6) * 4 for i in range(N)])  # 4..24 frames
+    masks = torch.arange(T_max)[None, :] < lengths[:, None]
+    clip_ids = [f"clip_{i:03d}" for i in range(N)]
+
+    lat_path = tmp_path / "latents.pt"
+    torch.save(
+        {
+            "codec": "oobleck",
+            "codec_sr": 44100,
+            "codec_stride": 2048,
+            "max_frames": T_max,
+            "clip_ids": clip_ids,
+            "latents": torch.randn(N, T_max, D_lat),
+            "masks": masks,
+            "species": torch.tensor([i % 3 for i in range(N)], dtype=torch.long),
+            "calltypes": torch.tensor([i % 2 for i in range(N)], dtype=torch.long),
+            "splits": torch.zeros(N, dtype=torch.long),  # all train
+            "mean": torch.zeros(D_lat),
+            "std": torch.ones(D_lat),
+        },
+        lat_path,
+    )
+
+    repa_path = tmp_path / "repa_frame.pt"
+    torch.save(
+        {
+            "encoder": "test_enc",
+            "mode": "frame",
+            "embed_dim": D_repa,
+            "clip_ids": clip_ids,
+            "embeddings": torch.randn(N, T_max, D_repa).half(),
+        },
+        repa_path,
+    )
+
+    # Legacy mode (no duration, no repa, no bucketing) -> 4-tuple, full T_max
+    ds_legacy = CachedLatentDataset(lat_path, split="train")
+    loader_legacy = make_balanced_loader(ds_legacy, batch_size=6, num_workers=0, pin_memory=False)
+    batch_legacy = next(iter(loader_legacy))
+    assert len(batch_legacy) == 4
+    assert batch_legacy[0].shape == (6, T_max, D_lat)
+
+    # Upgraded mode (duration + frame REPA + length-bucketed batching with pad_multiple=4)
+    ds_up = CachedLatentDataset(lat_path, split="train", return_duration=True, repa_cache=repa_path)
+    loader_up = make_balanced_loader(
+        ds_up,
+        batch_size=6,
+        num_workers=0,
+        pin_memory=False,
+        length_bucketed=True,
+        bucket_pool_mult=4,
+        pad_multiple=4,
+    )
+    batches = list(loader_up)
+    assert sum(b[0].shape[0] for b in batches) == N
+    # At least one batch should be trimmed strictly shorter than T_max=32
+    assert any(b[0].shape[1] < T_max for b in batches)
+    for lat_b, sp_b, ct_b, mask_b, dur_b, repa_b in batches:
+        t_b = lat_b.shape[1]
+        assert mask_b.shape[1] == t_b
+        assert repa_b.shape == (lat_b.shape[0], t_b, D_repa)
+        assert dur_b.shape == (lat_b.shape[0],)
+        assert t_b % 4 == 0 or t_b == T_max
