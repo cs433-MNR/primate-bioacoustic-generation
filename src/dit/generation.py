@@ -198,6 +198,8 @@ def generate_latents(
             1, min(resolved_max_frames, int(round(resolved_duration * resolved_sr / resolved_stride)))
         )
 
+    eff_duration = float(n_frames * resolved_stride) / float(resolved_sr)
+
     z_norm = sample_ode(
         model,
         shape=(resolved_n_samples, n_frames, d_lat),
@@ -211,6 +213,7 @@ def generate_latents(
         seed=resolved_seed,
         device=resolved_device,
         solver=resolved_solver,
+        duration=eff_duration if getattr(model, "use_duration_cond", False) else None,
     )
     z = (z_norm * std_t + mean_t).cpu()                             # (N, T, D_lat)
     z_norm_cpu = z_norm.cpu()
@@ -388,6 +391,8 @@ def synth(
 DEFAULT_CKPT_ROOTS: tuple[str, ...] = (
     "out/dit",
     "out/dit_oobleck",
+    "out/dit_oobleck_256",
+    "out/dit_oobleck_repa",
     "out/dit_encodec",
     "out/dit2",
 )
