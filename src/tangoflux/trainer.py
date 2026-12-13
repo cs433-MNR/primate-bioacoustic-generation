@@ -32,15 +32,16 @@ from monitoring import WandbMonitor
 from utils.types import ConfigSource, DeviceLike
 from utils.utils import load_dict_config, resolve_device
 
-from .backbone import TangoFluxBackbone, load_pretrained_tangoflux
-from .flow import sample_tangoflux_ode, tangoflux_flow_loss
-from .model import (
+
+from tangoflux.backbone import TangoFluxBackbone, load_pretrained_tangoflux
+from tangoflux.flow import sample_tangoflux_ode, tangoflux_flow_loss
+from tangoflux.model import (
     DEFAULT_LORA_TARGET_MODULES,
     TangoFluxLoRAModel,
     TrainableEMA,
     save_adapter_checkpoint,
 )
-from .prompts import (
+from tangoflux.prompts import (
     DEFAULT_PROMPT_TEMPLATE,
     PromptEmbeddingCache,
     build_or_load_prompt_cache,
