@@ -23,10 +23,27 @@ from omegaconf import DictConfig
 from codec import decode_latent, load_codec
 from common.constants import CALL_TYPES, CLASSES
 from dataset import CachedLatentDataset, make_balanced_loader, make_eval_loader
-from dit import REPAProjector, SmallAudioDiT, flow_matching_loss, sample_ode
+from dit import REPAProjector, SmallAudioDiT, augment_latent_batch, flow_matching_loss, sample_ode
 from monitoring import WandbMonitor
 from utils.types import ConfigSource, DeviceLike
 from utils.utils import load_dict_config, resolve_device
+
+
+def _scheduled_repa_lambda(
+    epoch: int,
+    total_epochs: int,
+    lam_start: float,
+    lam_end: float = 0.0,
+    anneal_start_frac: float = 1.0,
+) -> float:
+    """Compute epoch-scheduled REPA weight (constant until `anneal_start_frac`, then linear decay)."""
+    if anneal_start_frac >= 1.0 or total_epochs <= 1:
+        return float(lam_start)
+    progress = float(epoch - 1) / float(max(1, total_epochs - 1))
+    if progress <= anneal_start_frac:
+        return float(lam_start)
+    frac = min(1.0, (progress - anneal_start_frac) / max(1e-8, 1.0 - anneal_start_frac))
+    return float(lam_start + (lam_end - lam_start) * frac)
 
 
 def _unpack_batch(
@@ -170,6 +187,7 @@ def train(cfg: ConfigSource) -> Path:
     train_cfg = cfg.train
     wandb_cfg = cfg.get("wandb", {})
     repa_cfg = cfg.get("repa", {}) or {}
+    aug_cfg = cfg.get("aug", {}) or {}
 
     use_duration_cond = bool(model_cfg.get("use_duration_cond", False))
     repa_enabled = bool(repa_cfg.get("enabled", False))
@@ -217,6 +235,7 @@ def train(cfg: ConfigSource) -> Path:
 
     sampler_alpha = float(train_cfg.get("sampler_alpha", 0.5))
     sampler_min_count = int(train_cfg.get("sampler_min_count", 10))
+    balance_mode = str(train_cfg.get("balance_mode", "pair"))
     length_bucketed = bool(train_cfg.get("length_bucketed", False))
     bucket_pool_mult = int(train_cfg.get("bucket_pool_mult", 8))
     pad_multiple = int(train_cfg.get("pad_multiple", 8))
@@ -231,6 +250,7 @@ def train(cfg: ConfigSource) -> Path:
         pin_memory=pin_memory,
         min_count=sampler_min_count,
         alpha=sampler_alpha,
+        balance_mode=balance_mode,
         length_bucketed=length_bucketed,
         bucket_pool_mult=bucket_pool_mult,
         pad_multiple=pad_multiple,
@@ -277,6 +297,8 @@ def train(cfg: ConfigSource) -> Path:
 
     repa_projector: Optional[REPAProjector] = None
     repa_lambda = float(repa_cfg.get("lambda", 0.5))
+    repa_lambda_end = float(repa_cfg.get("lambda_end", 0.0))
+    repa_anneal_start_frac = float(repa_cfg.get("anneal_start_frac", 1.0))
     repa_layer_raw = repa_cfg.get("layer", None)
     repa_layer = int(repa_layer_raw) if repa_layer_raw is not None else max(0, n_layers // 2 - 1)
     repa_t_min = float(repa_cfg.get("t_min", 0.2))
@@ -292,18 +314,36 @@ def train(cfg: ConfigSource) -> Path:
             hidden_dim=repa_proj_hidden,
         ).to(dev)
 
+    aug_enabled = bool(aug_cfg.get("enabled", False))
+    aug_max_shift = int(aug_cfg.get("max_shift_frames", 0))
+    aug_jitter_std = float(aug_cfg.get("jitter_std", 0.0))
+    aug_mixup_prob = float(aug_cfg.get("mixup_prob", 0.0))
+    aug_mixup_min_w = float(aug_cfg.get("mixup_min_w", 0.85))
+    aug_active = aug_enabled and (aug_max_shift > 0 or aug_jitter_std > 0.0 or aug_mixup_prob > 0.0)
+
     n_params = sum(p.numel() for p in model.parameters())
     n_val = len(val_dataset) if val_dataset is not None else 0
     extras = []
+    if balance_mode != "pair":
+        extras.append(f"balance={balance_mode}")
     if use_duration_cond:
         extras.append("duration_cond=on")
     if length_bucketed:
         extras.append(f"length_bucketed=on(pool={bucket_pool_mult}x,mult={pad_multiple})")
+    if aug_active:
+        extras.append(
+            f"aug=on(shift={aug_max_shift},jitter={aug_jitter_std},mixup={aug_mixup_prob})"
+        )
     if repa_enabled and repa_projector is not None:
         n_proj = sum(p.numel() for p in repa_projector.parameters())
+        anneal_s = (
+            f"->{repa_lambda_end}@{repa_anneal_start_frac:.0%}"
+            if repa_anneal_start_frac < 1.0
+            else ""
+        )
         extras.append(
             f"repa=on(mode={dataset.repa_mode},enc={dataset.repa_encoder},"
-            f"layer={repa_layer},lam={repa_lambda},t_min={repa_t_min},w={repa_t_weighting},"
+            f"layer={repa_layer},lam={repa_lambda}{anneal_s},t_min={repa_t_min},w={repa_t_weighting},"
             f"proj={n_proj / 1e6:.2f}M)"
         )
     extra_str = (" | " + " | ".join(extras)) if extras else ""
@@ -323,6 +363,8 @@ def train(cfg: ConfigSource) -> Path:
     ema_decay = float(train_cfg.ema_decay)
     t_sampling = str(train_cfg.get("t_sampling", "mixed"))
     preview_solver = str(wandb_cfg.get("preview_solver", "midpoint"))
+    raw_prev_interval = wandb_cfg.get("preview_cfg_interval", (0.0, 1.0))
+    preview_cfg_interval = (float(raw_prev_interval[0]), float(raw_prev_interval[1]))
     save_every = int(train_cfg.save_every)
     val_every = int(train_cfg.get("val_every", 1))
     val_seed = int(train_cfg.get("val_seed", 42))
@@ -390,13 +432,20 @@ def train(cfg: ConfigSource) -> Path:
         "t_sampling": t_sampling,
         "sampler_alpha": sampler_alpha,
         "sampler_min_count": sampler_min_count,
+        "balance_mode": balance_mode,
         "length_bucketed": length_bucketed,
         "bucket_pool_mult": bucket_pool_mult,
         "pad_multiple": pad_multiple,
+        "aug_enabled": aug_active,
+        "aug_max_shift": aug_max_shift if aug_active else 0,
+        "aug_jitter_std": aug_jitter_std if aug_active else 0.0,
+        "aug_mixup_prob": aug_mixup_prob if aug_active else 0.0,
         "repa_enabled": repa_enabled,
         "repa_mode": dataset.repa_mode,
         "repa_encoder": dataset.repa_encoder,
         "repa_lambda": repa_lambda if repa_enabled else 0.0,
+        "repa_lambda_end": repa_lambda_end if repa_enabled else 0.0,
+        "repa_anneal_start_frac": repa_anneal_start_frac if repa_enabled else 1.0,
         "repa_layer": repa_layer if repa_enabled else None,
         "repa_t_min": repa_t_min if repa_enabled else None,
         "repa_t_weighting": repa_t_weighting if repa_enabled else None,
@@ -413,6 +462,13 @@ def train(cfg: ConfigSource) -> Path:
             model.train()
             if repa_projector is not None:
                 repa_projector.train()
+            cur_repa_lambda = (
+                _scheduled_repa_lambda(
+                    epoch, epochs, repa_lambda, repa_lambda_end, repa_anneal_start_frac
+                )
+                if repa_enabled
+                else 0.0
+            )
             running_loss = 0.0
             running_fm = 0.0
             running_repa = 0.0
@@ -421,9 +477,24 @@ def train(cfg: ConfigSource) -> Path:
                 x1, sp, ct, mask, dur, repa = _unpack_batch(
                     batch, has_duration=use_duration_cond, has_repa=repa_enabled, device=dev
                 )
+                if aug_active:
+                    x1, mask, dur, repa = augment_latent_batch(
+                        x1,
+                        sp,
+                        ct,
+                        mask,
+                        duration=dur,
+                        repa_target=repa,
+                        codec_sr=dataset.codec_sr,
+                        codec_stride=dataset.codec_stride,
+                        max_shift_frames=aug_max_shift,
+                        jitter_std=aug_jitter_std,
+                        mixup_prob=aug_mixup_prob,
+                        mixup_min_w=aug_mixup_min_w,
+                    )
 
                 optimizer.zero_grad(set_to_none=True)
-                if repa_enabled:
+                if repa_enabled and cur_repa_lambda > 0.0:
                     loss, comps = flow_matching_loss(
                         model,
                         x1,
@@ -436,7 +507,7 @@ def train(cfg: ConfigSource) -> Path:
                         repa_target=repa,
                         repa_projector=repa_projector,
                         repa_layer=repa_layer,
-                        repa_lambda=repa_lambda,
+                        repa_lambda=cur_repa_lambda,
                         repa_t_min=repa_t_min,
                         repa_t_weighting=repa_t_weighting,
                         repa_skip_uncond=repa_skip_uncond,
@@ -569,6 +640,7 @@ def train(cfg: ConfigSource) -> Path:
             if repa_enabled:
                 metrics["train/fm_loss"] = avg_fm
                 metrics["train/repa_loss"] = avg_repa
+                metrics["train/repa_lambda"] = cur_repa_lambda
             if val_loss is not None:
                 metrics["val/loss"] = val_loss
                 metrics["val/best_loss"] = best_loss
@@ -594,6 +666,7 @@ def train(cfg: ConfigSource) -> Path:
                         device=dev,
                         solver=preview_solver,
                         duration=dur_s if use_duration_cond else None,
+                        cfg_interval=preview_cfg_interval,
                     )
 
                 saved_previews = monitor.log_audio_previews(

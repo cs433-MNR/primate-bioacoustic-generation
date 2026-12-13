@@ -17,6 +17,14 @@ from eval.metrics import (
     mmd_rbf,
     ndb_and_jsd,
 )
+from eval.perch import (
+    PERCH_SR,
+    PERCH_WINDOW_SAMPLES,
+    extract_perch_embeddings,
+    fit_perch_probes,
+    predict_perch_probes,
+    prepare_audio_for_perch,
+)
 
 
 def test_pool_latents_respects_padding_mask():
@@ -204,3 +212,56 @@ def test_extract_avex_embeddings_accepts_single_or_dict():
     assert e_single.shape == (2, 8)
     assert np.array_equal(e_single, e_dict)
     assert np.array_equal(e_single, e_dict_pos)
+
+
+def test_perch_prepare_extract_and_probes():
+    class _StubPerchEmbedder:
+        def embed_windows(self, windows: np.ndarray) -> np.ndarray:
+            assert windows.ndim == 2 and windows.shape[1] == PERCH_WINDOW_SAMPLES
+            # Deterministic 16-d embedding derived from window mean & energy
+            means = windows.mean(axis=1, keepdims=True)
+            stds = windows.std(axis=1, keepdims=True)
+            return np.concatenate(
+                [np.repeat(means, 8, axis=1), np.repeat(stds, 8, axis=1)], axis=1
+            ).astype(np.float32)
+
+    # Clip 0: 1 s at 16 kHz (needs resampling to 32 kHz + padding to 5 s)
+    clip_short = (np.full(16000, 0.25, dtype=np.float32), 16000)
+    # Clip 1: 7 s at 32 kHz (splits into 2 windows -> mean-pooled)
+    clip_long = (np.full(int(7.0 * PERCH_SR), -0.25, dtype=np.float32), PERCH_SR)
+
+    for pad_mode in ("zero", "center", "repeat"):
+        wins, spans = prepare_audio_for_perch([clip_short, clip_long], pad_mode=pad_mode)
+        assert wins.shape == (3, PERCH_WINDOW_SAMPLES)
+        assert spans == [(0, 1), (1, 3)]
+
+    embs = extract_perch_embeddings(
+        [clip_short, clip_long],
+        embedder=_StubPerchEmbedder(),
+        batch_size=2,
+        pad_mode="zero",
+    )
+    assert embs.shape == (2, 16)
+    assert embs.dtype == np.float32
+    assert embs[0, 0] > 0.0 and embs[1, 0] < 0.0
+
+    # Linear probes on synthetic separable 16-d embeddings
+    rng = np.random.default_rng(7)
+    n_per = 12
+    x_tr = np.vstack([
+        rng.normal(loc=+3.0, scale=0.3, size=(n_per, 16)),
+        rng.normal(loc=-3.0, scale=0.3, size=(n_per, 16)),
+    ])
+    sp_tr = ["Diana"] * n_per + ["Badius"] * n_per
+    ct_tr = ["Alarm"] * n_per + ["Contact"] * n_per
+
+    probes = fit_perch_probes(x_tr, sp_tr, ct_tr, random_state=7)
+    preds = predict_perch_probes(x_tr, probes)
+    assert set(preds.keys()) == {"species", "calltype"}
+    sp_probs, sp_pred, sp_names = preds["species"]
+    ct_probs, ct_pred, ct_names = preds["calltype"]
+    assert sp_probs.shape[0] == len(x_tr) and ct_probs.shape[0] == len(x_tr)
+    assert sp_names[:n_per] == ["Diana"] * n_per
+    assert sp_names[n_per:] == ["Badius"] * n_per
+    assert ct_names[:n_per] == ["Alarm"] * n_per
+    assert ct_names[n_per:] == ["Contact"] * n_per

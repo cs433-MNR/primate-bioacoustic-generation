@@ -5,6 +5,7 @@
 #   --config-name dit_oobleck_256  -> out/dit_oobleck_256/  (Oobleck 10s, d=256, L=6, H=8, alpha=0.75, 7.35M params)
 #   --config-name dit_encodec      -> out/dit_encodec/      (EnCodec 3s,  d=192, L=4, H=4, alpha=0.5, 2.85M params)
 #   --config-name dit_oobleck_repa -> out/dit_oobleck_repa/ (Oobleck 10s + REPA + duration_cond + length_bucketed)
+#   --config-name dit_oobleck_v2   -> out/dit_oobleck_v2/   (Oobleck 10s d=256 + hierarchical sampling + annealed REPA + latent aug + Interval CFG)
 #
 # Usage examples:
 #   uv run python src/dataset/encode.py --config-name oobleck
@@ -52,6 +53,7 @@ train:
   t_sampling: mixed               # 50% Uniform [0, 1] + 50% Logit-Normal
   sampler_alpha: 0.75
   sampler_min_count: 10
+  balance_mode: pair              # "pair" (legacy) or "hierarchical" (calltype-first to prevent Alarm dominance)
   length_bucketed: false          # set true for megabatch length-bucketing + dynamic pad trimming
   bucket_pool_mult: 8
   pad_multiple: 8
@@ -64,11 +66,20 @@ repa:
   enabled: false                  # set true + repa.cache=... to enable AVEX/AVES REPA loss
   cache: null
   lambda: 0.5
+  lambda_end: 0.0
+  anneal_start_frac: 1.0          # 1.0 = constant lambda; e.g. 0.6 = linear decay over final 40% of epochs
   layer: null
   t_min: 0.2
   t_weighting: linear
   skip_uncond: true
   proj_hidden_dim: null
+
+aug:
+  enabled: false                  # set true for train-only on-the-fly latent augmentation
+  max_shift_frames: 0
+  jitter_std: 0.0
+  mixup_prob: 0.0
+  mixup_min_w: 0.85
 
 wandb:
   enabled: true
@@ -99,6 +110,7 @@ generation:
   solver: midpoint
   cfg_species: 2.0
   cfg_call: 2.0
+  cfg_interval: [0.0, 1.0]        # [t_lo, t_hi] Interval CFG window ([0.0, 1.0] = standard CFG at every step)
   source_wav: null
   strength: 0.6
   seed: null

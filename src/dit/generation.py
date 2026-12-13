@@ -50,6 +50,8 @@ _CLI_FLAGS = {
     "--solver",
     "--cfg_species",
     "--cfg_call",
+    "--cfg_t_min",
+    "--cfg_t_max",
     "--source_wav",
     "--strength",
     "--seed",
@@ -79,6 +81,7 @@ def generate_latents(
     solver: Optional[str] = None,
     cfg_species: Optional[float] = None,
     cfg_call: Optional[float] = None,
+    cfg_interval: Optional[Sequence[float]] = None,
     source_wav: Optional[AudioInput] = None,
     strength: Optional[float] = None,
     seed: Optional[int] = None,
@@ -136,6 +139,8 @@ def generate_latents(
     resolved_solver = str(pick_config(solver, gen_cfg, "solver", "midpoint"))
     resolved_cfg_species = float(pick_config(cfg_species, gen_cfg, "cfg_species", 2.0))
     resolved_cfg_call = float(pick_config(cfg_call, gen_cfg, "cfg_call", 2.0))
+    raw_interval = pick_config(cfg_interval, gen_cfg, "cfg_interval", (0.0, 1.0))
+    resolved_cfg_interval = (float(raw_interval[0]), float(raw_interval[1]))
     resolved_source_wav = pick_config(source_wav, gen_cfg, "source_wav", None)
     resolved_strength = float(pick_config(strength, gen_cfg, "strength", 0.6))
     resolved_seed = pick_config(seed, gen_cfg, "seed", None)
@@ -214,6 +219,7 @@ def generate_latents(
         device=resolved_device,
         solver=resolved_solver,
         duration=eff_duration if getattr(model, "use_duration_cond", False) else None,
+        cfg_interval=resolved_cfg_interval,
     )
     z = (z_norm * std_t + mean_t).cpu()                             # (N, T, D_lat)
     z_norm_cpu = z_norm.cpu()
@@ -272,6 +278,7 @@ def synth(
     solver: Optional[str] = None,
     cfg_species: Optional[float] = None,
     cfg_call: Optional[float] = None,
+    cfg_interval: Optional[Sequence[float]] = None,
     source_wav: Optional[AudioInput] = None,
     strength: Optional[float] = None,
     seed: Optional[int] = None,
@@ -334,6 +341,7 @@ def synth(
         solver=solver,
         cfg_species=cfg_species,
         cfg_call=cfg_call,
+        cfg_interval=cfg_interval,
         source_wav=source_wav,
         strength=strength,
         seed=seed,
@@ -393,6 +401,7 @@ DEFAULT_CKPT_ROOTS: tuple[str, ...] = (
     "out/dit_oobleck",
     "out/dit_oobleck_256",
     "out/dit_oobleck_repa",
+    "out/dit_oobleck_v2",
     "out/dit_encodec",
     "out/dit2",
 )
@@ -643,6 +652,7 @@ def evaluate_generation(
     solver: str = "midpoint",
     cfg_species: float = 2.0,
     cfg_call: float = 2.0,
+    cfg_interval: tuple[float, float] = (0.0, 1.0),
     seed: Optional[int] = 42,
     source_wav: Optional[AudioInput] = None,
     strength: float = 0.6,
@@ -718,6 +728,7 @@ def evaluate_generation(
         solver=solver,
         cfg_species=cfg_species,
         cfg_call=cfg_call,
+        cfg_interval=cfg_interval,
         source_wav=source_wav,
         strength=strength,
         seed=seed,
@@ -1069,6 +1080,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--solver", type=str, default="midpoint", choices=["euler", "midpoint", "heun"])
     parser.add_argument("--cfg_species", type=float, default=2.0)
     parser.add_argument("--cfg_call", type=float, default=2.0)
+    parser.add_argument("--cfg_t_min", type=float, default=0.0, help="Interval CFG lower t bound")
+    parser.add_argument("--cfg_t_max", type=float, default=1.0, help="Interval CFG upper t bound")
     parser.add_argument("--source_wav", type=str, default=None, help="Real clip to edit/transfer")
     parser.add_argument("--strength", type=float, default=0.6, help="Edit strength in (0, 1]")
     parser.add_argument("--seed", type=int, default=None, help="Fix noise seed for counterfactuals")
@@ -1102,6 +1115,9 @@ if __name__ == "__main__":
     if _uses_argparse_cli(sys.argv[1:]):
         args = _build_arg_parser().parse_args()
         kwargs = vars(args)
+        cfg_t_min = kwargs.pop("cfg_t_min")
+        cfg_t_max = kwargs.pop("cfg_t_max")
+        kwargs["cfg_interval"] = (cfg_t_min, cfg_t_max)
         latents_only_path = kwargs.pop("latents_only")
         if latents_only_path is not None:
             kwargs.pop("out_dir", None)

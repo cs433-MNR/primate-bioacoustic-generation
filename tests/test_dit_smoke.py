@@ -9,7 +9,15 @@ from dataset import (
     make_balanced_loader,
     make_trim_pad_collate,
 )
-from dit import REPAProjector, SmallAudioDiT, flow_matching_loss, repa_alignment_loss, sample_ode
+from dit import (
+    REPAProjector,
+    SmallAudioDiT,
+    augment_latent_batch,
+    flow_matching_loss,
+    repa_alignment_loss,
+    sample_ode,
+)
+from dit.trainer import _scheduled_repa_lambda
 
 
 def _tiny_dit():
@@ -276,3 +284,106 @@ def test_length_bucketed_loader_and_repa_dataset(tmp_path):
         assert repa_b.shape == (lat_b.shape[0], t_b, D_repa)
         assert dur_b.shape == (lat_b.shape[0],)
         assert t_b % 4 == 0 or t_b == T_max
+
+
+def test_interval_cfg_latent_aug_hierarchical_and_repa_anneal(tmp_path):
+    torch.manual_seed(0)
+    # 1. Interval CFG runs cleanly and validates bounds
+    model = _tiny_dit().eval()
+    sp = torch.tensor([0, 1])
+    ct = torch.tensor([0, 2])
+    z_int = sample_ode(
+        model,
+        shape=(2, 8, 8),
+        species=sp,
+        calltype=ct,
+        steps=5,
+        cfg_species=1.8,
+        cfg_call=2.5,
+        cfg_interval=(0.2, 0.8),
+        seed=7,
+        device="cpu",
+    )
+    assert z_int.shape == (2, 8, 8) and torch.all(torch.isfinite(z_int))
+    with pytest.raises(ValueError, match="cfg_interval"):
+        sample_ode(model, (2, 8, 8), sp, ct, steps=2, cfg_interval=(0.9, 0.2), device="cpu")
+
+    # 2. On-the-fly latent augmentation keeps masks, durations, and 3D REPA synced
+    B, T, D_lat, D_repa = 6, 32, 8, 12
+    x1 = torch.randn(B, T, D_lat)
+    mask = torch.zeros(B, T, dtype=torch.bool)
+    mask[:, :24] = True
+    x1[~mask] = 0.0
+    sp_b = torch.tensor([0, 0, 1, 1, 2, 2])
+    ct_b = torch.tensor([0, 0, 1, 1, 0, 0])
+    dur_b = torch.full((B,), 24.0 * 2048 / 44100)
+    repa_b = torch.randn(B, T, D_repa)
+    repa_b[~mask] = 0.0
+
+    x_a, m_a, d_a, r_a = augment_latent_batch(
+        x1,
+        sp_b,
+        ct_b,
+        mask,
+        duration=dur_b,
+        repa_target=repa_b,
+        codec_sr=44100,
+        codec_stride=2048,
+        max_shift_frames=4,
+        jitter_std=0.03,
+        mixup_prob=0.5,
+        mixup_min_w=0.85,
+    )
+    assert x_a.shape == x1.shape and m_a.shape == mask.shape
+    assert d_a is not None and r_a is not None and r_a.shape == repa_b.shape
+    # Padded regions must remain strictly zeroed
+    assert torch.all(x_a[~m_a] == 0.0)
+    assert torch.all(r_a[~m_a] == 0.0)
+    # Duration must match new valid frame count
+    expected_dur = m_a.sum(dim=1).float() * (2048.0 / 44100.0)
+    assert torch.allclose(d_a, expected_dur, atol=1e-5)
+
+    # 3. Hierarchical sampling prevents multi-species calltypes (ct=0 across 3 species) from dominating
+    N = 40
+    lat_path = tmp_path / "hier.pt"
+    # 3 species with ct=0 (10 clips each = 30), 1 species with ct=1 (10 clips)
+    sp_all = torch.tensor([0] * 10 + [1] * 10 + [2] * 10 + [3] * 10, dtype=torch.long)
+    ct_all = torch.tensor([0] * 30 + [1] * 10, dtype=torch.long)
+    torch.save(
+        {
+            "codec": "oobleck",
+            "codec_sr": 44100,
+            "codec_stride": 2048,
+            "max_frames": 16,
+            "latents": torch.randn(N, 16, 8),
+            "masks": torch.ones(N, 16, dtype=torch.bool),
+            "species": sp_all,
+            "calltypes": ct_all,
+            "splits": torch.zeros(N, dtype=torch.long),
+            "mean": torch.zeros(8),
+            "std": torch.ones(8),
+        },
+        lat_path,
+    )
+    ds_h = CachedLatentDataset(lat_path, split="train")
+    loader_h = make_balanced_loader(
+        ds_h,
+        batch_size=8,
+        num_workers=0,
+        pin_memory=False,
+        min_count=1,
+        alpha=1.0,
+        balance_mode="hierarchical",
+    )
+    # Verify total sampler weight mass is 50/50 between ct=0 and ct=1
+    w_t = loader_h.sampler.weights
+    ct0_mass = w_t[ct_all == 0].sum().item()
+    ct1_mass = w_t[ct_all == 1].sum().item()
+    assert abs(ct0_mass / (ct0_mass + ct1_mass) - 0.5) < 1e-6
+
+    # 4. REPA annealing schedule
+    assert _scheduled_repa_lambda(1, 100, 0.25, 0.0, 1.0) == pytest.approx(0.25)
+    assert _scheduled_repa_lambda(100, 100, 0.25, 0.0, 1.0) == pytest.approx(0.25)
+    assert _scheduled_repa_lambda(50, 101, 0.25, 0.0, 0.6) == pytest.approx(0.25)
+    assert _scheduled_repa_lambda(81, 101, 0.25, 0.0, 0.6) == pytest.approx(0.125)
+    assert _scheduled_repa_lambda(101, 101, 0.25, 0.0, 0.6) == pytest.approx(0.0)

@@ -212,14 +212,20 @@ Adds `DurationEmbedder` (`log1p(duration_sec)` sinusoidal encoding + zero-initia
 #### 3. Length-Bucketed Batching (`train.length_bucketed=true`)
 Most primate vocalizations are 1–3s inside a 10s Oobleck cache (`T=216`). `LengthBucketBatchSampler` preserves the exact tempered class-balanced sampling distribution (`sampler_alpha`, `sampler_min_count`), sorts megabatches of `batch_size * bucket_pool_mult` clips by length (with 5% jitter), shuffles batch order, and trims each batch's `latents`, `masks`, and 3D frame-level `repa_embeddings` to `ceil(max_valid / pad_multiple) * pad_multiple`.
 
-| Section | Key | `dit_oobleck_repa.yaml` | Notes |
-|---|---|---|---|
-| `model` | `use_duration_cond` | `true` | Adds `DurationEmbedder` to `SmallAudioDiT` (`false` keeps legacy `state_dict`). |
-| `train` | `length_bucketed`, `bucket_pool_mult`, `pad_multiple` | `true`, `8`, `8` | Class-balanced megabatch bucketing + dynamic trailing-pad trimming. |
-| `repa` | `enabled`, `cache` | `true`, `data/latents/repa_oobleck_10s_frame.pt` | Enables REPA loss using a cache built by `src/dataset/encode_repa.py`. |
-| `repa` | `lambda`, `layer` | `0.5`, `null` | Loss weight and 0-based `DiTBlock` index (`null` -> auto middle block `n_layers // 2 - 1`). |
-| `repa` | `t_min`, `t_weighting`, `skip_uncond` | `0.2`, `linear`, `true` | Timestep floor, per-sample weight (`linear` or `none`), and CFG-uncond masking. |
-| `repa` | `proj_hidden_dim` | `null` | `REPAProjector` hidden width (`null` -> `max(2 * d_model, teacher_dim)`). |
+#### 4. Anti-Collapse & Diversity Controls (`configs/dit/dit_oobleck_v2.yaml`)
+- **Hierarchical calltype-balanced sampling (`train.balance_mode=hierarchical`):** Balances across the 5 call types first, then across species within each call type — reducing `Alarm`'s batch share from ~57–60% (6 of 10 pairs) down to ~28% at `alpha=0.6` so `Contact`, `Copulation`, `Watch Call`, and `Trill` are not drowned out.
+- **REPA annealing (`repa.anneal_start_frac=0.6`, `repa.lambda_end=0.0`):** Keeps REPA active in early/mid training to form clean semantic clusters, then linearly decays `lambda` to `0` over the final 40% of epochs so pure flow matching recovers intra-class diversity and lowers `copy_rate`.
+- **On-the-fly latent augmentation (`aug.enabled=true`):** Train-only random temporal trim/shift (`max_shift_frames=4`, keeping `pad_mask`, `duration`, and 3D `repa_target` synced), small VAE posterior Gaussian jitter (`jitter_std=0.03`), and optional gentle same-class Mixup (`mixup_prob=0.15`, `mixup_min_w=0.85`).
+- **Interval CFG (`generation.cfg_interval=[0.15, 0.80]`):** Applies CFG only on mid-timesteps `[t_lo, t_hi]` and uses plain conditional velocity (`cfg=1.0`) outside that window, increasing sample diversity (`recall`, `gen_div`) while saving NFE.
+
+| Section | Key | `dit_oobleck_repa.yaml` | `dit_oobleck_v2.yaml` | Notes |
+|---|---|---|---|---|
+| `model` | `d_model / n_layers / n_heads`, `use_duration_cond` | `192 / 4 / 4`, `true` | `256 / 6 / 8`, `true` | `use_duration_cond=false` keeps legacy `state_dict`. |
+| `train` | `balance_mode`, `sampler_alpha` | `pair`, `0.5` | `hierarchical`, `0.6` | `hierarchical` prevents `Alarm` from dominating >55% of batches. |
+| `train` | `length_bucketed`, `bucket_pool_mult`, `pad_multiple` | `true`, `8`, `8` | `true`, `8`, `8` | Class-balanced megabatch bucketing + dynamic trailing-pad trimming. |
+| `repa` | `enabled`, `lambda`, `anneal_start_frac -> lambda_end` | `true`, `0.5`, `1.0` (const) | `true`, `0.25`, `0.6 -> 0.0` | Linearly decays REPA weight over the final 40% of epochs. |
+| `aug` | `enabled`, `max_shift_frames`, `jitter_std`, `mixup_prob` | `false` | `true`, `4`, `0.03`, `0.15` | Train-only on-the-fly latent augmentation. |
+| `generation` | `cfg_species`, `cfg_call`, `cfg_interval` | `2.0`, `2.0`, `[0.0, 1.0]` | `1.8`, `2.5`, `[0.15, 0.80]` | Asymmetric Interval CFG boosts diversity and non-`Alarm` call fidelity. |
 
 ---
 
@@ -248,6 +254,9 @@ uv run python src/dit/trainer.py --config-name dit_encodec
 # Train Oobleck DiT with AVEX/AVES REPA + duration conditioning + length-bucketed batching:
 uv run python src/dataset/encode_repa.py --latent_cache data/latents/latents_oobleck_10s.pt --mode frame
 uv run python src/dit/trainer.py --config-name dit_oobleck_repa
+
+# Train Oobleck DiT v2 (d=256 + hierarchical sampling + annealed REPA + latent aug + Interval CFG):
+uv run python src/dit/trainer.py --config-name dit_oobleck_v2
 
 # Override hyperparameters via Hydra (e.g. DAC needs wider d_model, disable W&B)
 uv run python src/dit/trainer.py --config-name dit_oobleck data.codec=dac data.cache=data/latents/latents_dac.pt model.d_model=512 model.n_heads=8 wandb.enabled=false

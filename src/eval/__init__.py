@@ -1,4 +1,4 @@
-"""Evaluation utilities (AVEX classification, latent GMM, distribution, memorization & acoustic metrics)."""
+"""Evaluation utilities (AVEX classification, Perch 2.0 embeddings, latent GMM, distribution, memorization & acoustic metrics)."""
 
 from .classification import (
     AVEX_SR,
@@ -28,6 +28,20 @@ from .metrics import (
     mmd_rbf,
     ndb_and_jsd,
 )
+from .perch import (
+    DEFAULT_PERCH_FILENAME,
+    DEFAULT_PERCH_REPO_ID,
+    PERCH_EMBED_DIM,
+    PERCH_SR,
+    PERCH_WINDOW_SAMPLES,
+    PERCH_WINDOW_SECONDS,
+    PerchEmbedder,
+    extract_perch_embeddings,
+    fit_perch_probes,
+    load_perch_embedder,
+    predict_perch_probes,
+    prepare_audio_for_perch,
+)
 
 __all__ = [
     "AVEX_SR",
@@ -55,4 +69,16 @@ __all__ = [
     "memorization_metrics",
     "extract_acoustic_features",
     "acoustic_feature_distances",
+    "PERCH_SR",
+    "PERCH_WINDOW_SECONDS",
+    "PERCH_WINDOW_SAMPLES",
+    "PERCH_EMBED_DIM",
+    "DEFAULT_PERCH_REPO_ID",
+    "DEFAULT_PERCH_FILENAME",
+    "PerchEmbedder",
+    "load_perch_embedder",
+    "prepare_audio_for_perch",
+    "extract_perch_embeddings",
+    "fit_perch_probes",
+    "predict_perch_probes",
 ]

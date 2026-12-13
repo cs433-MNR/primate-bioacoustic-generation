@@ -362,6 +362,127 @@ class SmallAudioDiT(nn.Module):
         return counts
 
 
+def augment_latent_batch(
+    x1: torch.Tensor,
+    species: torch.Tensor,
+    calltype: torch.Tensor,
+    pad_mask: torch.Tensor,
+    *,
+    duration: Optional[torch.Tensor] = None,
+    repa_target: Optional[torch.Tensor] = None,
+    codec_sr: int = 44100,
+    codec_stride: int = 2048,
+    max_shift_frames: int = 0,
+    jitter_std: float = 0.0,
+    mixup_prob: float = 0.0,
+    mixup_min_w: float = 0.8,
+) -> tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor], Optional[torch.Tensor]]:
+    """Apply train-only on-the-fly latent-space augmentations while keeping masks,
+    durations, and REPA teacher targets strictly aligned.
+
+    Supports three composable augmentations (all disabled when their strength is 0):
+    1. **Random temporal shift / trim (`max_shift_frames > 0`)**: crops up to
+       `min(max_shift_frames, L // 10)` frames from the start/end of clips with `L >= 12`
+       valid frames, left-aligns the cropped sequence, updates `pad_mask` and `duration`,
+       and slices 3D frame-level `repa_target` with the exact same indices.
+    2. **Same-class latent Mixup (`mixup_prob > 0`)**: blends clips sharing the same
+       `(species, calltype)` within the batch using `w in [mixup_min_w, 1.0]` over their
+       overlapping valid frames (and blends `repa_target` with the same `w`).
+    3. **Clean-latent Gaussian jitter (`jitter_std > 0`)**: adds `N(0, jitter_std^2)` noise
+       to valid frames only (approximating VAE posterior re-sampling on cached latents).
+
+    Returns:
+        tuple: `(x1_aug, pad_mask_aug, duration_aug, repa_target_aug)`.
+    """
+    x_out = x1.clone()
+    mask_out = pad_mask.clone()
+    dur_out = duration.clone() if duration is not None else None
+    repa_out = repa_target.clone() if repa_target is not None else None
+
+    B, T = x_out.shape[0], x_out.shape[1]
+    device = x_out.device
+    frame_sec = float(codec_stride) / float(codec_sr)
+
+    # 1. Random temporal trim / shift (left-aligned)
+    if max_shift_frames > 0:
+        lengths = mask_out.sum(dim=1).tolist()
+        for i, L in enumerate(lengths):
+            L_int = int(L)
+            if L_int < 12:
+                continue
+            k = min(int(max_shift_frames), L_int // 10)
+            if k <= 0:
+                continue
+            left = int(torch.randint(0, k + 1, (1,), device=device).item())
+            right = int(torch.randint(0, k + 1, (1,), device=device).item())
+            min_len = max(8, int(round(0.8 * L_int)))
+            if L_int - left - right < min_len:
+                right = max(0, L_int - left - min_len)
+            new_len = L_int - left - right
+            if left == 0 and new_len == L_int:
+                continue
+            sl = x_out[i, left : left + new_len].clone()
+            x_out[i].zero_()
+            x_out[i, :new_len] = sl
+            mask_out[i].fill_(False)
+            mask_out[i, :new_len] = True
+            if dur_out is not None:
+                dur_out[i] = float(new_len) * frame_sec
+            if repa_out is not None and repa_out.ndim == 3:
+                r_sl = repa_out[i, left : left + new_len].clone()
+                repa_out[i].zero_()
+                repa_out[i, :new_len] = r_sl
+
+    # 2. Gentle same-class latent Mixup (hard class IDs only)
+    if mixup_prob > 0.0 and not species.is_floating_point() and not calltype.is_floating_point():
+        w_min = max(0.5, min(0.99, float(mixup_min_w)))
+        sp_list = species.tolist()
+        ct_list = calltype.tolist()
+        by_pair: dict[tuple[int, int], list[int]] = {}
+        for i, pair in enumerate(zip(sp_list, ct_list)):
+            by_pair.setdefault(pair, []).append(i)
+
+        x_src = x_out.clone()
+        mask_src = mask_out.clone()
+        repa_src = repa_out.clone() if repa_out is not None else None
+        lengths_src = mask_src.sum(dim=1).tolist()
+
+        for i in range(B):
+            peers = by_pair[(sp_list[i], ct_list[i])]
+            if len(peers) < 2:
+                continue
+            if float(torch.rand(1, device=device).item()) >= mixup_prob:
+                continue
+            # Pick a distinct partner from the same (species, calltype)
+            j = peers[int(torch.randint(0, len(peers), (1,), device=device).item())]
+            if j == i:
+                j = peers[(peers.index(i) + 1) % len(peers)]
+            L_ov = min(int(lengths_src[i]), int(lengths_src[j]))
+            if L_ov < 4:
+                continue
+            # Draw w uniformly in [w_min, 1.0] so dominant clip stays close to the VAE manifold
+            w = w_min + (1.0 - w_min) * float(torch.rand(1, device=device).item())
+            x_out[i].zero_()
+            x_out[i, :L_ov] = w * x_src[i, :L_ov] + (1.0 - w) * x_src[j, :L_ov]
+            mask_out[i].fill_(False)
+            mask_out[i, :L_ov] = True
+            if dur_out is not None:
+                dur_out[i] = float(L_ov) * frame_sec
+            if repa_out is not None and repa_src is not None:
+                if repa_out.ndim == 3:
+                    repa_out[i].zero_()
+                    repa_out[i, :L_ov] = w * repa_src[i, :L_ov] + (1.0 - w) * repa_src[j, :L_ov]
+                else:
+                    repa_out[i] = w * repa_src[i] + (1.0 - w) * repa_src[j]
+
+    # 3. Small clean-latent Gaussian jitter on valid frames only
+    if jitter_std > 0.0:
+        noise = torch.randn_like(x_out) * float(jitter_std)
+        x_out = x_out + noise * mask_out.unsqueeze(-1).to(dtype=x_out.dtype)
+
+    return x_out, mask_out, dur_out, repa_out
+
+
 def repa_alignment_loss(
     hidden: torch.Tensor,
     target_emb: torch.Tensor,
@@ -602,11 +723,14 @@ def sample_ode(
     device="cuda",
     solver="midpoint",
     duration=None,
+    cfg_interval=(0.0, 1.0),
 ):
     """Generate or edit normalized codec latents by ODE integration with decomposed CFG.
 
     Supports both from-scratch synthesis (`x_source=None`, `t: 0 -> 1`) and SDEdit-style
-    editing (`x_source` provided, `t: (1 - strength) -> 1`).
+    editing (`x_source` provided, `t: (1 - strength) -> 1`), as well as **Interval CFG**
+    (applying CFG only for `t in [cfg_interval[0], cfg_interval[1]]` to preserve sample
+    diversity at early/late timesteps).
 
     Args:
         model (SmallAudioDiT): Trained (EMA) model in eval mode.
@@ -625,6 +749,10 @@ def sample_ode(
         duration (torch.Tensor | float | None, optional): Target clip duration in seconds
             (scalar float or `(B,)` tensor) for models with `use_duration_cond=True`. Kept
             fixed across conditional and unconditional CFG branches so guidance preserves length.
+        cfg_interval (tuple[float, float], optional): `(t_lo, t_hi)` timestep window in `[0, 1]`
+            where CFG is active. Outside this window, standard conditional velocity (`cfg=1.0`)
+            is used, improving sample diversity (`recall`, `gen_div`) and saving NFE.
+            Defaults to `(0.0, 1.0)` (CFG active at every step).
 
     Returns:
         torch.Tensor: Generated normalized latents of shape `shape`.
@@ -633,6 +761,9 @@ def sample_ode(
         raise ValueError(f"steps must be >= 1, got {steps}.")
     if solver not in ("euler", "midpoint", "heun"):
         raise ValueError(f"Unsupported solver={solver!r}. Expected 'midpoint', 'heun', or 'euler'.")
+    cfg_lo, cfg_hi = float(cfg_interval[0]), float(cfg_interval[1])
+    if not (0.0 <= cfg_lo <= cfg_hi <= 1.0):
+        raise ValueError(f"cfg_interval must satisfy 0.0 <= lo <= hi <= 1.0, got {cfg_interval!r}.")
 
     gen = torch.Generator(device=device)
     if seed is not None:
@@ -662,6 +793,11 @@ def sample_ode(
 
     def _guided_v(x_cur: torch.Tensor, t_scalar: float) -> torch.Tensor:
         t_vec = torch.full((B,), t_scalar, device=device, dtype=x_cur.dtype)
+        # Interval CFG: outside [cfg_lo, cfg_hi] (or when cfg_species==cfg_call==1.0), use plain conditional velocity
+        if t_scalar < cfg_lo or t_scalar > cfg_hi or (
+            abs(cfg_species - 1.0) < 1e-6 and abs(cfg_call - 1.0) < 1e-6
+        ):
+            return model(x_cur, t_vec, species, calltype, duration=dur_vec)
         v_uncond = model(x_cur, t_vec, null_sp, null_ct, duration=dur_vec)
         v_both = model(x_cur, t_vec, species, calltype, duration=dur_vec)
         if abs(cfg_species - cfg_call) < 1e-6:
