@@ -421,21 +421,62 @@ def test_end_to_end_trainer_and_resume_smoke(tmp_path: Path):
 
 
 def test_default_hydra_config_loads_and_resolves():
-    cfg_path = Path(__file__).resolve().parents[1] / "configs" / "tangoflux" / "tangoflux.yaml"
+    cfg_path = Path(__file__).resolve().parents[1] / "configs" / "tangoflux" / "tangoflux_base.yaml"
     cfg = OmegaConf.load(cfg_path)
     assert cfg.data.codec == "oobleck"
     assert cfg.train.cache == cfg.data.cache
     assert cfg.generation.ckpt == cfg.train.ckpt
-    assert isinstance(cfg.model.use_class_residuals, bool)
+    assert cfg.model.use_class_residuals is True
+    assert cfg.model.use_class_tokens is True
     assert str(cfg.train.mixed_precision).lower() in {"no", "none", "fp32", "bf16", "fp16", "auto"}
     assert int(cfg.train.batch_size) >= 1 and int(cfg.train.grad_accum_steps) >= 1
     assert float(cfg.train.pad_loss_weight) > 0.0
     assert float(cfg.train.class_adapter_lr_mult) >= 1.0
     assert all(not m.startswith("add_") and m != "to_add_out" for m in cfg.model.lora_target_modules)
 
-    opt_b_cfg = OmegaConf.load(cfg_path.with_name("tangoflux_4090_optB.yaml"))
-    assert opt_b_cfg.model.use_class_residuals is True
-    assert opt_b_cfg.model.use_class_tokens is True
+    text_only_cfg = OmegaConf.load(cfg_path.with_name("tangoflux_lora_text_only.yaml"))
+    assert text_only_cfg.model.use_class_residuals is False
+    assert text_only_cfg.model.use_class_tokens is False
+
+    lora_large_cfg = OmegaConf.load(cfg_path.with_name("tangoflux_lora_large.yaml"))
+    assert int(lora_large_cfg.model.lora_r) == 64
+    assert int(lora_large_cfg.model.lora_alpha) == 64
+    assert float(lora_large_cfg.train.lr) == pytest.approx(5e-5)
+    assert all(
+        not m.startswith("add_") and "ff_context" not in m and "norm1_context" not in m
+        for m in lora_large_cfg.model.lora_target_modules
+    )
+
+
+def test_expanded_lora_targets_attach_cleanly_without_text_stream_leak():
+    cfg_path = Path(__file__).resolve().parents[1] / "configs" / "tangoflux" / "tangoflux_lora_large.yaml"
+    large_cfg = OmegaConf.load(cfg_path)
+    targets = tuple(str(m) for m in large_cfg.model.lora_target_modules)
+
+    model = TangoFluxLoRAModel(
+        _tiny_backbone(seed=17),
+        lora_r=8,
+        lora_alpha=8,
+        lora_target_modules=targets,
+        use_class_residuals=True,
+        use_class_tokens=True,
+    )
+    matched = [n for n, m in model.named_modules() if hasattr(m, "lora_A")]
+    assert len(matched) > 0
+    assert all(
+        "ff_context" not in n and "add_" not in n and "norm1_context" not in n
+        for n in matched
+    )
+    prompts = _tiny_prompts()
+    x0 = torch.randn(2, 12, 8)
+    mask = torch.ones(2, 12, dtype=torch.bool)
+    sp = torch.tensor([0, 1])
+    ct = torch.tensor([0, 1])
+    dur = torch.tensor([2.0, 3.0])
+    loss = tangoflux_flow_loss(model, x0, sp, ct, mask, dur, prompts, cfg_drop=0.0)
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert any(p.grad is not None and p.grad.abs().sum().item() > 0 for p in model.parameters() if p.requires_grad)
 
 
 def test_per_clip_flow_loss_weights_short_and_long_clips_equally():
@@ -491,3 +532,82 @@ def test_measure_conditioning_sensitivity(use_class_residuals: bool, use_class_t
     )
     assert set(diag.keys()) == {"cond_sep_rel", "cond_cfg_rel"}
     assert diag["cond_sep_rel"] >= 0.0 and diag["cond_cfg_rel"] >= 0.0
+
+
+def test_full_finetune_config_and_roundtrip(tmp_path: Path):
+    cfg_path = (
+        Path(__file__).resolve().parents[1]
+        / "configs"
+        / "tangoflux"
+        / "tangoflux_full_finetune.yaml"
+    )
+    fullft_cfg = OmegaConf.load(cfg_path)
+    assert fullft_cfg.model.full_finetune is True
+    assert fullft_cfg.model.freeze_text_stream is True
+    assert int(fullft_cfg.model.lora_r) == 0
+    assert fullft_cfg.train.ema_offload_cpu is True
+    assert str(fullft_cfg.train.ckpt_dtype).lower() == "bf16"
+    assert fullft_cfg.train.save_optimizer_in_best is False
+
+    # Build audio-stream full-FT model with Option B class conditioning
+    model = TangoFluxLoRAModel(
+        _tiny_backbone(seed=21),
+        full_finetune=True,
+        freeze_text_stream=True,
+        use_class_residuals=True,
+        use_class_tokens=True,
+    )
+    assert model.has_lora is False
+    assert model.lora_r == 0
+    counts = model.parameter_counts()
+    assert counts["lora"] == 0
+    assert counts["transformer"] > 0
+    assert counts["class_adapter"] > 0
+    # Text-stream parameters must stay frozen; audio-stream parameters must be trainable
+    text_markers = ("add_q_proj", "add_k_proj", "add_v_proj", "to_add_out", "ff_context", "norm1_context", "context_embedder")
+    for name, p in model.backbone.transformer.named_parameters():
+        if any(m in name for m in text_markers):
+            assert not p.requires_grad, f"Text-stream param {name} should be frozen"
+    assert any(p.requires_grad for n, p in model.backbone.transformer.named_parameters() if "to_q" in n or "proj_mlp" in n)
+
+    # Forward + backward + CPU-offloaded EMA
+    ema = TrainableEMA(model, decay=0.9, offload_to_cpu=True)
+    prompts = _tiny_prompts()
+    x0 = torch.randn(2, 12, 8)
+    mask = torch.ones(2, 12, dtype=torch.bool)
+    sp = torch.tensor([0, 1])
+    ct = torch.tensor([0, 1])
+    dur = torch.tensor([2.0, 3.0])
+    loss = tangoflux_flow_loss(model, x0, sp, ct, mask, dur, prompts, cfg_drop=0.0)
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert any(
+        p.grad is not None and p.grad.abs().sum().item() > 0
+        for p in model.backbone.transformer.parameters()
+        if p.requires_grad
+    )
+
+    # Mutate weights, update EMA, check apply_to swaps and restores cleanly
+    with torch.no_grad():
+        for p in model.trainable_parameters():
+            p.add_(0.25)
+    ema.update(model)
+    live_snap = {n: p.detach().clone() for n, p in model.named_parameters() if p.requires_grad}
+    with ema.apply_to(model):
+        swapped = {n: p.detach().clone() for n, p in model.named_parameters() if p.requires_grad}
+        assert any(not torch.allclose(swapped[n], live_snap[n]) for n in live_snap)
+    for n, p in model.named_parameters():
+        if p.requires_grad:
+            assert torch.allclose(p, live_snap[n])
+
+    # Compact bf16 save + reload roundtrip
+    ckpt_file = tmp_path / "fullft_bf16.pt"
+    save_adapter_checkpoint(ckpt_file, model, ema=ema, ckpt_dtype=torch.bfloat16)
+    reloaded, payload = load_adapter_checkpoint(_tiny_backbone(seed=99), ckpt_file, use_ema=True)
+    assert payload["adapter_config"]["full_finetune"] is True
+    assert payload["adapter_config"]["freeze_text_stream"] is True
+    assert next(iter(payload["ema"].values())).dtype == torch.bfloat16
+    assert reloaded.full_finetune is True and reloaded.has_lora is False
+    for n, p in reloaded.named_parameters():
+        if p.requires_grad:
+            assert torch.allclose(p, ema.shadow[n].to(torch.bfloat16).float(), atol=1e-5)

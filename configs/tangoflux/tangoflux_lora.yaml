@@ -1,0 +1,32 @@
+# @package _global_
+# Standard TangoFlux LoRA config (audio-attention LoRA r=16, hybrid text + class conditioning).
+# Inherits all shared defaults from configs/tangoflux/tangoflux_base.yaml and enables CUDA + W&B training.
+#
+# Usage:
+#   uv run python src/tangoflux/trainer.py --config-name tangoflux_lora
+#
+# Generation:
+#   uv run python src/tangoflux/generation.py --config-name tangoflux_lora \
+#       generation.species=Diana generation.calltype=Alarm
+
+defaults:
+  - tangoflux_base
+  - _self_
+
+device: cuda
+
+model:
+  gradient_checkpointing: true
+
+train:
+  ckpt: out/tangoflux_hybrid/tangoflux_hybrid.pt
+  ckpt_dir: out/tangoflux_hybrid/checkpoints
+  batch_size: 8
+  grad_accum_steps: 4
+  mixed_precision: bf16
+  num_workers: 4
+
+wandb:
+  enabled: true
+  run_name: tangoflux-lora
+  preview_dir: out/tangoflux_hybrid/previews/${wandb.run_name}

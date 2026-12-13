@@ -1,0 +1,48 @@
+# @package _global_
+# Expanded-Capacity TangoFlux LoRA config (v3 — Attention + FFN/MLP + AdaLN, r=64).
+# Inherits hybrid class conditioning and stability settings from configs/tangoflux/tangoflux_lora.yaml,
+# expanding LoRA from audio attention only (r=16, 4.13M / 0.79%) to audio attention +
+# audio FFN/MLP + audio AdaLN modulation (r=64, 36.25M / 6.55% trainable, 151 modules).
+# Text-stream projections (`add_*`, `ff_context`, `norm1_context`) remain frozen.
+#
+# Usage:
+#   uv run python src/tangoflux/trainer.py --config-name tangoflux_lora_large
+#
+# Generation:
+#   uv run python src/tangoflux/generation.py --config-name tangoflux_lora_large \
+#       generation.species=Diana generation.calltype=Alarm
+
+defaults:
+  - tangoflux_lora
+  - _self_
+
+model:
+  lora_r: 64
+  lora_alpha: 64
+  lora_dropout: 0.05
+  # Audio-stream attention + FFN/MLP + AdaLN modulation (zero text-stream leak):
+  lora_target_modules:
+    # Audio attention (24 blocks: 6 dual + 18 single)
+    - to_q
+    - to_k
+    - to_v
+    - to_out.0
+    # Audio FFN / MLP (6 dual-block ff + 18 single-block proj_mlp/proj_out + final proj_out)
+    - ff.net.0.proj
+    - ff.net.2
+    - proj_mlp
+    - proj_out
+    # Audio AdaLN conditioning modulation (6 dual-block norm1 + 18 single-block norm)
+    - norm1.linear
+    - norm.linear
+
+train:
+  ckpt: out/tangoflux_hybrid_large/tangoflux_hybrid_large.pt
+  ckpt_dir: out/tangoflux_hybrid_large/checkpoints
+  # Slightly lower LR for 9x larger LoRA capacity; class_adapter keeps 3e-4 effective LR (6x)
+  lr: 5e-5
+  class_adapter_lr_mult: 6.0
+
+wandb:
+  run_name: tangoflux-lora-large
+  preview_dir: out/tangoflux_hybrid_large/previews/${wandb.run_name}

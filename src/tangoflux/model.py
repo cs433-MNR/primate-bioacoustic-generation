@@ -24,6 +24,26 @@ DEFAULT_LORA_TARGET_MODULES: tuple[str, ...] = (
     "to_out.0",
 )
 
+# Text-stream parameter name markers inside `FluxTransformer2DModel`.
+# Kept frozen when `freeze_text_stream=True` during full fine-tuning to prevent
+# the conditioning stream from collapsing into an unconditional class average.
+TEXT_STREAM_PARAM_MARKERS: tuple[str, ...] = (
+    "add_q_proj",
+    "add_k_proj",
+    "add_v_proj",
+    "to_add_out",
+    "norm_added_q",
+    "norm_added_k",
+    "ff_context",
+    "norm1_context",
+    "context_embedder",
+)
+
+
+def _is_text_stream_param(name: str) -> bool:
+    """Return True if a transformer parameter belongs to the text conditioning stream."""
+    return any(marker in name for marker in TEXT_STREAM_PARAM_MARKERS)
+
 
 class ClassResidualAdapter(nn.Module):
     """Zero-initialized `(species, calltype)` residual conditioning for TangoFlux (Option B).
@@ -113,6 +133,8 @@ class TangoFluxLoRAModel(nn.Module):
         lora_alpha: int = 16,
         lora_dropout: float = 0.05,
         lora_target_modules: Sequence[str] = DEFAULT_LORA_TARGET_MODULES,
+        full_finetune: bool = False,
+        freeze_text_stream: bool = True,
         unfreeze_fc: bool = True,
         unfreeze_duration_embedder: bool = False,
         use_class_residuals: bool = False,
@@ -124,7 +146,9 @@ class TangoFluxLoRAModel(nn.Module):
     ) -> None:
         super().__init__()
         self.backbone = backbone
-        self.lora_r = int(lora_r)
+        self.full_finetune = bool(full_finetune)
+        self.freeze_text_stream = bool(freeze_text_stream)
+        self.lora_r = 0 if self.full_finetune else int(lora_r)
         self.lora_alpha = int(lora_alpha)
         self.lora_dropout = float(lora_dropout)
         self.lora_target_modules = tuple(str(m) for m in lora_target_modules)
@@ -136,24 +160,35 @@ class TangoFluxLoRAModel(nn.Module):
         self.n_species = int(n_species)
         self.n_calls = int(n_calls)
 
-        # Freeze entire base backbone
+        # Freeze entire base backbone first, then selectively enable trainable subsets.
         for p in self.backbone.parameters():
             p.requires_grad_(False)
 
-        # PEFT LoRA adapter directly onto FluxTransformer2DModel via PeftAdapterMixin.
-        self.has_lora = self.lora_r > 0
-        if self.has_lora:
-            lora_cfg = LoraConfig( # see https://huggingface.co/docs/peft/v0.22.0/en/package_reference/lora
-                r=self.lora_r,
-                lora_alpha=self.lora_alpha,
-                lora_dropout=self.lora_dropout,
-                target_modules=list(self.lora_target_modules),
-                init_lora_weights="gaussian",
-            )
-            self.backbone.transformer.add_adapter(lora_cfg, adapter_name="default")
-            # Enforce exact trainability: only LoRA weights inside transformer require grad.
+        if self.full_finetune:
+            # Full fine-tuning of `FluxTransformer2DModel` (skip PEFT LoRA adapters).
+            # When `freeze_text_stream=True` (recommended), text-stream projections stay
+            # anchored while all ~402M audio-stream transformer weights train directly.
+            self.has_lora = False
             for name, p in self.backbone.transformer.named_parameters():
-                p.requires_grad_("lora_" in name)
+                if self.freeze_text_stream and _is_text_stream_param(name):
+                    p.requires_grad_(False)
+                else:
+                    p.requires_grad_(True)
+        else:
+            # PEFT LoRA adapter directly onto FluxTransformer2DModel via PeftAdapterMixin.
+            self.has_lora = self.lora_r > 0
+            if self.has_lora:
+                lora_cfg = LoraConfig(  # see https://huggingface.co/docs/peft/v0.22.0/en/package_reference/lora
+                    r=self.lora_r,
+                    lora_alpha=self.lora_alpha,
+                    lora_dropout=self.lora_dropout,
+                    target_modules=list(self.lora_target_modules),
+                    init_lora_weights="gaussian",
+                )
+                self.backbone.transformer.add_adapter(lora_cfg, adapter_name="default")
+                # Enforce exact trainability: only LoRA weights inside transformer require grad.
+                for name, p in self.backbone.transformer.named_parameters():
+                    p.requires_grad_("lora_" in name)
 
         if self.unfreeze_fc:
             for p in self.backbone.fc.parameters():
@@ -194,6 +229,8 @@ class TangoFluxLoRAModel(nn.Module):
     def adapter_config(self) -> dict[str, Any]:
         """Return JSON/checkpoint-serializable adapter configuration."""
         return {
+            "full_finetune": self.full_finetune,
+            "freeze_text_stream": self.freeze_text_stream,
             "lora_r": self.lora_r,
             "lora_alpha": self.lora_alpha,
             "lora_dropout": self.lora_dropout,
@@ -208,14 +245,15 @@ class TangoFluxLoRAModel(nn.Module):
         }
 
     def trainable_parameters(self) -> list[nn.Parameter]:
-        """Return list of all trainable parameters (LoRA + unfrozen conditioning heads)."""
+        """Return list of all trainable parameters (LoRA/transformer + unfrozen conditioning heads)."""
         return [p for p in self.parameters() if p.requires_grad]
 
     def parameter_counts(self) -> dict[str, int]:
-        """Summarize total, trainable, LoRA, `fc`, duration, and class-adapter parameter counts."""
+        """Summarize total, trainable, LoRA, transformer, `fc`, duration, and class-adapter parameter counts."""
         total = 0
         trainable = 0
         lora = 0
+        transformer = 0
         fc = 0
         duration = 0
         class_adapter = 0
@@ -226,6 +264,8 @@ class TangoFluxLoRAModel(nn.Module):
                 trainable += n
                 if "lora_" in name:
                     lora += n
+                elif name.startswith("backbone.transformer."):
+                    transformer += n
                 elif name.startswith("backbone.fc."):
                     fc += n
                 elif name.startswith("backbone.duration_emebdder."):
@@ -236,6 +276,7 @@ class TangoFluxLoRAModel(nn.Module):
             "total": total,
             "trainable": trainable,
             "lora": lora,
+            "transformer": transformer,
             "fc": fc,
             "duration_embedder": duration,
             "class_adapter": class_adapter,
@@ -268,13 +309,16 @@ class TangoFluxLoRAModel(nn.Module):
             extra_tokens=extra_tokens,
         )
 
-    def get_trainable_state_dict(self) -> dict[str, torch.Tensor]:
-        """Extract only trainable tensors (LoRA + unfrozen heads) on CPU for compact checkpoints."""
-        return {
-            name: p.detach().cpu().clone()
-            for name, p in self.named_parameters()
-            if p.requires_grad
-        }
+    def get_trainable_state_dict(
+        self, *, dtype: Optional[torch.dtype] = None
+    ) -> dict[str, torch.Tensor]:
+        """Extract only trainable tensors on CPU for checkpoints (optionally cast to `dtype`)."""
+        out: dict[str, torch.Tensor] = {}
+        for name, p in self.named_parameters():
+            if p.requires_grad:
+                t = p.detach().cpu()
+                out[name] = t.to(dtype=dtype) if dtype is not None else t.clone()
+        return out
 
     def load_trainable_state_dict(
         self,
@@ -305,26 +349,35 @@ class TangoFluxLoRAModel(nn.Module):
 class TrainableEMA:
     """Memory-efficient Exponential Moving Average tracking only `requires_grad=True` tensors.
 
-    Avoids duplicating the frozen ~515M TangoFlux backbone in VRAM while giving smooth EMA
-    weights for validation and generation.
+    Avoids duplicating frozen backbone tensors in VRAM while giving smooth EMA weights
+    for validation and generation. Set `offload_to_cpu=True` during full fine-tuning
+    to keep fp32 shadow tensors (and temporary swap backups) in host RAM instead of VRAM.
     """
 
-    def __init__(self, model: nn.Module, decay: float = 0.995) -> None:
+    def __init__(
+        self,
+        model: nn.Module,
+        decay: float = 0.995,
+        *,
+        offload_to_cpu: bool = False,
+    ) -> None:
         self.decay = float(decay)
-        self.shadow: dict[str, torch.Tensor] = {
-            name: p.detach().float().clone()
-            for name, p in model.named_parameters()
-            if p.requires_grad
-        }
+        self.offload_to_cpu = bool(offload_to_cpu)
+        self.shadow: dict[str, torch.Tensor] = {}
+        for name, p in model.named_parameters():
+            if p.requires_grad:
+                t = p.detach().float()
+                self.shadow[name] = t.cpu().clone() if self.offload_to_cpu else t.clone()
 
     @torch.no_grad()
     def update(self, model: nn.Module) -> None:
         """Update shadow tensors in-place from `model`'s trainable parameters."""
         for name, p in model.named_parameters():
             if name in self.shadow:
-                self.shadow[name].mul_(self.decay).add_(
-                    p.detach().float(), alpha=1.0 - self.decay
-                )
+                src = p.detach().float()
+                if self.offload_to_cpu:
+                    src = src.cpu()
+                self.shadow[name].mul_(self.decay).add_(src, alpha=1.0 - self.decay)
 
     @contextmanager
     def apply_to(self, model: nn.Module) -> Generator[None, None, None]:
@@ -336,17 +389,28 @@ class TrainableEMA:
                 for name, shadow_val in self.shadow.items():
                     if name in named:
                         param = named[name]
-                        backup[name] = param.detach().clone()
+                        backup[name] = (
+                            param.detach().cpu().clone()
+                            if self.offload_to_cpu
+                            else param.detach().clone()
+                        )
                         param.copy_(shadow_val.to(device=param.device, dtype=param.dtype))
             yield
         finally:
             with torch.no_grad():
                 for name, orig_val in backup.items():
-                    named[name].copy_(orig_val)
+                    param = named[name]
+                    param.copy_(orig_val.to(device=param.device, dtype=param.dtype))
 
-    def state_dict(self) -> dict[str, torch.Tensor]:
+    def state_dict(
+        self, *, dtype: Optional[torch.dtype] = None
+    ) -> dict[str, torch.Tensor]:
         """Return CPU copy of EMA shadow weights for checkpointing."""
-        return {name: t.detach().cpu().clone() for name, t in self.shadow.items()}
+        out: dict[str, torch.Tensor] = {}
+        for name, t in self.shadow.items():
+            cpu_t = t.detach().cpu()
+            out[name] = cpu_t.to(dtype=dtype) if dtype is not None else cpu_t.clone()
+        return out
 
     def load_state_dict(self, state_dict: Mapping[str, torch.Tensor]) -> None:
         """Restore EMA shadow weights from a checkpoint dict."""
@@ -365,17 +429,18 @@ def save_adapter_checkpoint(
     optimizer: Optional[torch.optim.Optimizer] = None,
     scheduler: Optional[Any] = None,
     extra_meta: Optional[Mapping[str, Any]] = None,
+    ckpt_dtype: Optional[torch.dtype] = None,
 ) -> Path:
-    """Save a compact adapter checkpoint (~15-30 MB) with optional EMA and training state."""
+    """Save a trainable-weights checkpoint with optional EMA and training state."""
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {
-        "backbone_config": model.backbone.config.to_dict(), # TangoFluxBackbone to dictionary
-        "adapter_config": model.adapter_config(), # TangoFluxLoRAModel to dictionary
-        "trainable": model.get_trainable_state_dict(), # CPU state dict of only required_grad = True parameters (LoRA lora_A/lora_B matrices, plus fc and/or class_adapter / duration_emebdder if unfrozen)
+        "backbone_config": model.backbone.config.to_dict(),  # TangoFluxBackbone to dictionary
+        "adapter_config": model.adapter_config(),  # TangoFluxLoRAModel to dictionary
+        "trainable": model.get_trainable_state_dict(dtype=ckpt_dtype),
     }
     if ema is not None:
-        payload["ema"] = ema.state_dict()
+        payload["ema"] = ema.state_dict(dtype=ckpt_dtype)
     if optimizer is not None:
         payload["optimizer"] = optimizer.state_dict()
     if scheduler is not None:
