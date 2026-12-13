@@ -1,0 +1,119 @@
+# Hydra configuration for SmallAudioDiT on Oobleck latents with:
+#   1. AVEX/AVES Representation Alignment (REPA) loss
+#   2. Explicit clip duration conditioning (`model.use_duration_cond=true`)
+#   3. Class-balanced megabatch length-bucketed batching (`train.length_bucketed=true`)
+#
+# Step 1 (once): Build the aligned offline REPA feature cache:
+#   uv run python src/dataset/encode_repa.py \
+#       --latent_cache data/latents/latents_oobleck_10s.pt \
+#       --mode frame
+#   # (or `--mode clip` for a tiny ~8 MB clip-level cache -> set repa.cache=data/latents/repa_oobleck_10s_clip.pt)
+#
+# Step 2: Train (controlled upgrade over configs/dit/dit_oobleck.yaml):
+#   uv run python src/dit/trainer.py --config-name dit_oobleck_repa
+#
+# Optional larger capacity run (REPA regularizes hidden activations to reduce overfitting):
+#   uv run python src/dit/trainer.py --config-name dit_oobleck_repa \
+#       model.d_model=256 model.n_layers=6 model.n_heads=8 \
+#       train.ckpt=out/dit_oobleck_repa_256/dit_oobleck.pt \
+#       train.ckpt_dir=out/dit_oobleck_repa_256/checkpoints \
+#       wandb.preview_dir=out/dit_oobleck_repa_256/previews/\${wandb.run_name}
+#
+# Step 3: Generate (REPA projector is training-only; generation uses pure SmallAudioDiT + duration_cond):
+#   uv run python src/dit/generation.py --config-name dit_oobleck_repa generation.species=Diana generation.calltype=Alarm
+
+device: auto
+
+data:
+  codec: oobleck
+  clips_dir: data/clips_mixit
+  delimiter: ";"
+  cache: data/latents/latents_oobleck_10s.pt
+  max_sec: 10.0                   # matches data/latents/latents_oobleck_10s.pt (216 frames @ 21.53 Hz, d_lat=64)
+  val_ratio: 0.15
+  test_ratio: 0.15
+  group_by_source: true
+
+model:
+  d_model: 192
+  n_layers: 4
+  n_heads: 4
+  dropout: 0.1
+  use_duration_cond: true         # adds zero-init DurationEmbedder(log1p(duration_sec)) to global cond
+
+train:
+  cache: ${data.cache}
+  ckpt: out/dit_oobleck_repa/dit_oobleck.pt
+  ckpt_dir: out/dit_oobleck_repa/checkpoints
+  resume: null
+  epochs: 400
+  batch_size: 32
+  lr: 3e-4
+  weight_decay: 5e-2
+  betas: [0.9, 0.95]
+  eta_min: 1e-6
+  grad_clip: 1.0
+  cfg_drop: 0.15
+  ema_decay: 0.995
+  t_sampling: mixed
+  sampler_alpha: 0.5
+  sampler_min_count: 10
+  length_bucketed: true           # megabatch length-bucketing + dynamic trailing-pad trimming
+  bucket_pool_mult: 8             # sort pools of 8 * batch_size = 256 sampled clips before slicing batches
+  pad_multiple: 8                 # round trimmed batch T up to multiple of 8 (clamped to max_frames)
+  num_workers: null
+  save_every: 50
+  val_every: 1
+  val_seed: 42
+
+repa:
+  enabled: true
+  cache: data/latents/repa_oobleck_10s_frame.pt
+  lambda: 0.5                     # weight on negative cosine similarity REPA loss
+  layer: null                     # null -> auto middle DiT block (n_layers // 2 - 1; 1 for L=4, 2 for L=6)
+  t_min: 0.2                      # skip REPA on near-pure-noise timesteps t < 0.2
+  t_weighting: linear             # weight REPA per sample by t ("linear" or "none")
+  skip_uncond: true               # skip REPA on samples where both species & calltype were CFG-dropped
+  proj_hidden_dim: null           # null -> max(2 * d_model, teacher_dim)
+
+wandb:
+  enabled: true
+  project: taiprimates-dit
+  entity: null
+  run_name: dit-${data.codec}-d${model.d_model}-l${model.n_layers}-repa
+  mode: online
+  sample_every: 50
+  preview_dir: out/dit_oobleck_repa/previews/${wandb.run_name}
+  preview_pairs:
+    - [Diana, Alarm]
+    - [Badius, Copulation]
+    - [Polykomus, Alarm]
+  preview_steps: 40
+  preview_solver: midpoint
+  preview_cfg_species: 2.0
+  preview_cfg_call: 2.0
+  preview_seed: 42
+
+generation:
+  ckpt: ${train.ckpt}
+  out_dir: out/dit_oobleck_repa/audio_out
+  species: Diana
+  calltype: Alarm
+  n_samples: 4
+  duration: 3.0
+  steps: 40
+  solver: midpoint
+  cfg_species: 2.0
+  cfg_call: 2.0
+  source_wav: null
+  strength: 0.6
+  seed: null
+
+hydra:
+  run:
+    dir: out/logs
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log

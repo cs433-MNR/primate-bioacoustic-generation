@@ -1,4 +1,6 @@
-# Hydra configuration for SmallAudioDiT on Meta EnCodec latents (24 kHz mono, 75 Hz, d_lat=128)
+# Hydra configuration reproducing the trained SmallAudioDiT on Meta EnCodec latents (out/dit_encodec)
+# Trained run: W&B dit-encodec-d192-l4 (2jbj1gja) — 2.85M params, 400 epochs, best val_loss=0.63241 @ ep 380
+# Codec: 24 kHz mono, 75 Hz frame rate, d_lat=128, max_sec=3.0 (225 frames)
 #
 # Usage examples:
 #   uv run python src/dataset/encode.py --config-name encodec
@@ -19,7 +21,7 @@ data:
   group_by_source: true
 
 model:
-  # Architecture matched to configs/dit/dit.yaml (oobleck) for fair codec comparison.
+  # Architecture matched to configs/dit/dit_oobleck.yaml (2,848,448 params / 2.85M) for fair codec comparison.
   # EnCodec d_lat=128 <= d_model=192 (1.5x expansion, no rank bottleneck).
   d_model: 192
   n_layers: 4

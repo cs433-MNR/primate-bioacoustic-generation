@@ -1,0 +1,137 @@
+# Hydra configuration for SmallAudioDiT v2 on Oobleck latents (anti-collapse + high-diversity recipe)
+#
+# Combines all improvements targeting Alarm collapse, low recall, and memorization:
+#   1. Larger capacity (`d=256, L=6, H=8`, best recall/coverage/JSD among baseline DiTs)
+#   2. Hierarchical calltype-balanced sampling (`balance_mode=hierarchical`, `alpha=0.6` -> cuts Alarm from ~58% to ~28%)
+#   3. Annealed AVEX/AVES REPA (`lambda: 0.25 -> 0.0` starting at 60% of epochs -> semantic separation without prototype collapse)
+#   4. On-the-fly latent augmentation (temporal shift/trim + VAE jitter + gentle same-class Mixup)
+#   5. Explicit duration conditioning (`use_duration_cond=true`) + length-bucketed batching (`length_bucketed=true`)
+#   6. Asymmetric Interval CFG (`cfg_species=1.8, cfg_call=2.5, cfg_interval=[0.15, 0.80]`)
+#
+# Prerequisites (once, if not already built):
+#   uv run python src/dataset/encode_repa.py \
+#       --latent_cache data/latents/latents_oobleck_10s.pt --mode frame
+#
+# Launch training:
+#   uv run python src/dit/trainer.py --config-name dit_oobleck_v2
+#
+# Compact 192-dim variant (if you want an exact capacity match to dit_oobleck_repa):
+#   uv run python src/dit/trainer.py --config-name dit_oobleck_v2 \
+#       model.d_model=192 model.n_layers=4 model.n_heads=4 \
+#       train.ckpt=out/dit_oobleck_v2_192/dit_oobleck.pt \
+#       train.ckpt_dir=out/dit_oobleck_v2_192/checkpoints \
+#       wandb.preview_dir='out/dit_oobleck_v2_192/previews/${wandb.run_name}'
+#
+# Generate:
+#   uv run python src/dit/generation.py --config-name dit_oobleck_v2 \
+#       generation.species=Diana generation.calltype=Contact generation.n_samples=4
+
+device: auto
+
+data:
+  codec: oobleck
+  clips_dir: data/clips_mixit
+  delimiter: ";"
+  cache: data/latents/latents_oobleck_10s.pt
+  max_sec: 10.0                   # matches data/latents/latents_oobleck_10s.pt (216 frames @ 21.53 Hz, d_lat=64)
+  val_ratio: 0.15
+  test_ratio: 0.15
+  group_by_source: true
+
+model:
+  d_model: 256
+  n_layers: 6
+  n_heads: 8
+  dropout: 0.1
+  use_duration_cond: true
+
+train:
+  cache: ${data.cache}
+  ckpt: out/dit_oobleck_v2/dit_oobleck.pt
+  ckpt_dir: out/dit_oobleck_v2/checkpoints
+  resume: null
+  epochs: 400
+  batch_size: 32
+  lr: 3e-4
+  weight_decay: 5e-2
+  betas: [0.9, 0.95]
+  eta_min: 1e-6
+  grad_clip: 1.0
+  cfg_drop: 0.15
+  ema_decay: 0.995
+  t_sampling: mixed
+  balance_mode: hierarchical      # balance calltypes first, then species within each calltype
+  sampler_alpha: 0.6              # cuts Alarm share from ~58% down to ~28%, boosting Contact/Copulation/Watch/Trill
+  sampler_min_count: 10
+  length_bucketed: true
+  bucket_pool_mult: 8
+  pad_multiple: 8
+  num_workers: null
+  save_every: 50
+  val_every: 1
+  val_seed: 42
+
+repa:
+  enabled: true
+  cache: data/latents/repa_oobleck_10s_frame.pt
+  lambda: 0.25                    # milder peak weight than 0.5 to preserve intra-class diversity
+  lambda_end: 0.0                 # linear decay to 0.0 over final 40% of epochs
+  anneal_start_frac: 0.6          # keep REPA constant for epochs 1..240, anneal to 0 over 241..400
+  layer: null                     # null -> auto middle DiT block (2 for L=6, 1 for L=4)
+  t_min: 0.2
+  t_weighting: linear
+  skip_uncond: true
+  proj_hidden_dim: null
+
+aug:
+  enabled: true                   # train-only on-the-fly latent augmentation
+  max_shift_frames: 4             # random start/end trim up to 4 frames (~185 ms on Oobleck)
+  jitter_std: 0.03                # small VAE posterior smoothing on valid frames
+  mixup_prob: 0.15                # gentle same-(species, calltype) Mixup on Oobleck VAE latents
+  mixup_min_w: 0.85               # keeps mixed latent close to the dominant clip on the VAE manifold
+
+wandb:
+  enabled: true
+  project: taiprimates-dit
+  entity: null
+  run_name: dit-${data.codec}-d${model.d_model}-l${model.n_layers}-v2
+  mode: online
+  sample_every: 50
+  preview_dir: out/dit_oobleck_v2/previews/${wandb.run_name}
+  preview_pairs:
+    - [Diana, Alarm]
+    - [Diana, Contact]
+    - [Badius, Copulation]
+    - [Atys, Watch Call]
+    - [Polykomus, Alarm]
+  preview_steps: 40
+  preview_solver: midpoint
+  preview_cfg_species: 1.8
+  preview_cfg_call: 2.5
+  preview_cfg_interval: [0.15, 0.80]
+  preview_seed: 42
+
+generation:
+  ckpt: ${train.ckpt}
+  out_dir: out/dit_oobleck_v2/audio_out
+  species: Diana
+  calltype: Alarm
+  n_samples: 4
+  duration: 3.0
+  steps: 40
+  solver: midpoint
+  cfg_species: 1.8
+  cfg_call: 2.5
+  cfg_interval: [0.15, 0.80]
+  source_wav: null
+  strength: 0.6
+  seed: null
+
+hydra:
+  run:
+    dir: out/logs
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log

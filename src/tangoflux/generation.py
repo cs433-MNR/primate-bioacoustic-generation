@@ -704,7 +704,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 _CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs" / "tangoflux")
 
 
-@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="tangoflux")
+@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="tangoflux_base")
 def _hydra_main(cfg: DictConfig) -> None:
     synth(cfg)
 

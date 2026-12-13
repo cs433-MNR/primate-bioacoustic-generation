@@ -1,0 +1,10 @@
+model_name,sp_acc,ct_acc,joint_acc,macro_joint_f1,mean_sp_prob,mean_ct_prob,mean_joint_prob,sp_entropy,ct_entropy
+Real (test),0.755,0.785,0.655,0.648,0.72,0.794,0.61,0.216,0.095
+SmallAudioDiT (Oobleck),0.525,0.625,0.325,0.255,0.447,0.627,0.282,0.457,0.136
+SmallAudioDiT (Oobleck) + REPA,0.625,0.662,0.45,0.398,0.537,0.653,0.374,0.442,0.115
+SmallAudioDiT (Oobleck) 256,0.525,0.6,0.312,0.248,0.477,0.599,0.285,0.405,0.144
+TangoFlux (OptB Hybrid),0.362,0.588,0.188,0.198,0.334,0.564,0.178,0.524,0.146
+TangoFlux (OptA Text),0.287,0.45,0.163,0.154,0.265,0.452,0.126,0.536,0.233
+TangoFlux Modified (OptB Hybrid),0.487,0.6,0.35,0.353,0.439,0.595,0.29,0.436,0.172
+TangoFlux Modfied (OptA Text),0.425,0.512,0.212,0.208,0.386,0.519,0.217,0.438,0.221
+AudioLDM2 (taiprimates),0.85,0.85,0.725,0.696,0.81,0.828,0.677,0.173,0.084
