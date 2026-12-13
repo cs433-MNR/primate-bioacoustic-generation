@@ -2,6 +2,9 @@ model_name,mean_d_train,mean_d_test,gen_gap,dist_ratio,train_closer_frac,copy_ra
 SmallAudioDiT (Oobleck),0.1254,0.1331,0.0078,0.942,0.713,0.1,0.965,0.976
 SmallAudioDiT (Oobleck) + REPA,0.1165,0.1266,0.0102,0.92,0.8,0.175,0.966,0.971
 SmallAudioDiT (Oobleck) 256,0.1367,0.1484,0.0117,0.921,0.775,0.125,0.968,0.976
+SmallAudioDiT v2 (Oobleck) 256,0.1243,0.1353,0.011,0.919,0.838,0.113,0.965,0.974
+SmallAudioDiT v3 (Oobleck) 256,0.1194,0.1253,0.006,0.952,0.725,0.125,0.964,0.973
+SmallAudioDiT v3 (Oobleck) 256 - Final,0.1372,0.1478,0.0106,0.929,0.762,0.113,0.961,0.972
 TangoFlux (OptB Hybrid),0.1294,0.1372,0.0078,0.943,0.8,0.113,0.957,0.977
 TangoFlux (OptA Text),0.1098,0.1153,0.0055,0.952,0.738,0.087,0.961,0.973
 TangoFlux Modified (OptB Hybrid),0.1281,0.1381,0.0101,0.927,0.725,0.113,0.964,0.978

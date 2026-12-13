@@ -2,6 +2,9 @@ model_name,perch_fd_pca64,perch_mmd_cos,perch_precision,perch_recall,perch_cover
 SmallAudioDiT (Oobleck),0.246,0.024,0.6,0.32,0.262,0.223,0.15,1.056,1.345
 SmallAudioDiT (Oobleck) + REPA,0.2717,0.0271,0.75,0.336,0.246,0.235,0.15,1.428,1.345
 SmallAudioDiT (Oobleck) 256,0.252,0.0235,0.613,0.311,0.213,0.186,0.2,1.273,1.345
+SmallAudioDiT v2 (Oobleck) 256,0.2381,0.0209,0.55,0.549,0.303,0.176,0.15,1.259,1.345
+SmallAudioDiT v3 (Oobleck) 256,0.2182,0.0205,0.6,0.574,0.27,0.154,0.15,1.257,1.345
+SmallAudioDiT v3 (Oobleck) 256 - Final,0.2279,0.02,0.625,0.648,0.32,0.145,0.1,1.361,1.345
 TangoFlux (OptB Hybrid),0.2794,0.0329,0.375,0.574,0.148,0.286,0.25,0.589,1.345
 TangoFlux (OptA Text),0.3372,0.0458,0.375,0.549,0.123,0.297,0.3,0.47,1.345
 TangoFlux Modified (OptB Hybrid),0.2624,0.0254,0.562,0.549,0.254,0.234,0.2,0.878,1.345
