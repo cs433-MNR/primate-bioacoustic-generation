@@ -28,6 +28,7 @@ dependencies = [
     "omegaconf>=2.3.1",
     "peft >=0.22.0",
     "scipy-stubs~=1.18.1",
+    "vocos>=0.1.0",
 ]
 
 [project.optional-dependencies]
@@ -40,7 +41,7 @@ dev = ["pytest"]
 where = ["src"]
 
 [tool.uv]
-override-dependencies = ["protobuf>=3.20.2"]
+override-dependencies = ["protobuf>=3.20.2", "encodec>=0.1.1"]
 
 [tool.uv.sources]
 taiprimates = { path = "external/bio-acoustics-main", editable = true }

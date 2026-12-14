@@ -253,6 +253,14 @@ class SmallAudioDiT(nn.Module):
             Defaults to 6.
         n_calls (int, optional): Number of call-type classes (`n_calls` = null CFG token).
             Defaults to 5.
+        dropout (float, optional): Attention and MLP dropout probability. Defaults to 0.0.
+        use_duration_cond (bool, optional): If `True`, adds a zero-initialized
+            `DurationEmbedder` on clip duration in seconds. Defaults to `False`.
+        use_joint_cond_mlp (bool, optional): If `True`, combines species and call-type
+            embeddings via a 2-layer SiLU MLP on `[sp_emb; ct_emb]` (`2D -> D -> D`)
+            instead of additive `sp_emb + ct_emb`, enabling nonlinear `(species, calltype)`
+            interactions without species-level `Alarm` bias leaking into rare call types.
+            Defaults to `False`.
     """
 
     def __init__(
@@ -265,17 +273,25 @@ class SmallAudioDiT(nn.Module):
         n_calls=5,
         dropout=0.0,
         use_duration_cond=False,
+        use_joint_cond_mlp=False,
     ):
         super().__init__()
         self.n_species = n_species
         self.n_calls = n_calls
         self.use_duration_cond = bool(use_duration_cond)
+        self.use_joint_cond_mlp = bool(use_joint_cond_mlp)
         self.in_proj = nn.Linear(d_lat, d_model, bias=True)
         self.t_emb = TimestepEmbedder(d_model)
         self.sp_emb = nn.Embedding(n_species + 1, d_model)
         self.ct_emb = nn.Embedding(n_calls + 1, d_model)
         nn.init.normal_(self.sp_emb.weight, std=0.02)
         nn.init.normal_(self.ct_emb.weight, std=0.02)
+        if self.use_joint_cond_mlp:
+            self.cond_mlp = nn.Sequential(
+                nn.Linear(2 * d_model, d_model),
+                nn.SiLU(),
+                nn.Linear(d_model, d_model),
+            )
         if self.use_duration_cond:
             self.dur_emb = DurationEmbedder(d_model)
         self.blocks = nn.ModuleList(
@@ -329,7 +345,11 @@ class SmallAudioDiT(nn.Module):
         """
         sp_vec = self._embed_class(self.sp_emb, species, self.n_species)
         ct_vec = self._embed_class(self.ct_emb, calltype, self.n_calls)
-        cond = self.t_emb(t) + sp_vec + ct_vec
+        if self.use_joint_cond_mlp:
+            class_cond = self.cond_mlp(torch.cat([sp_vec, ct_vec], dim=-1))
+        else:
+            class_cond = sp_vec + ct_vec
+        cond = self.t_emb(t) + class_cond
         if self.use_duration_cond:
             if duration is None:
                 raise ValueError(

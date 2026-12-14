@@ -1,0 +1,81 @@
+species,calltype,sample_idx,req_duration_s,duration_s,sample_rate,sec_per_clip,path
+Atys,Alarm,0,0.796,0.796,44100,11.421,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Alarm_00.wav
+Atys,Alarm,1,0.796,0.796,44100,11.421,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Alarm_01.wav
+Atys,Alarm,2,0.796,0.796,44100,11.421,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Alarm_02.wav
+Atys,Alarm,3,0.796,0.796,44100,11.421,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Alarm_03.wav
+Atys,Alarm,4,0.796,0.796,44100,11.421,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Alarm_04.wav
+Atys,Alarm,5,0.796,0.796,44100,11.421,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Alarm_05.wav
+Atys,Alarm,6,0.796,0.796,44100,11.421,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Alarm_06.wav
+Atys,Alarm,7,0.796,0.796,44100,11.421,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Alarm_07.wav
+Atys,Watch Call,0,1.07,1.07,44100,11.428,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Watch_Call_00.wav
+Atys,Watch Call,1,1.07,1.07,44100,11.428,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Watch_Call_01.wav
+Atys,Watch Call,2,1.07,1.07,44100,11.428,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Watch_Call_02.wav
+Atys,Watch Call,3,1.07,1.07,44100,11.428,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Watch_Call_03.wav
+Atys,Watch Call,4,1.07,1.07,44100,11.428,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Watch_Call_04.wav
+Atys,Watch Call,5,1.07,1.07,44100,11.428,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Watch_Call_05.wav
+Atys,Watch Call,6,1.07,1.07,44100,11.428,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Watch_Call_06.wav
+Atys,Watch Call,7,1.07,1.07,44100,11.428,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Atys_Watch_Call_07.wav
+Badius,Alarm,0,0.613,0.613,44100,11.418,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Alarm_00.wav
+Badius,Alarm,1,0.613,0.613,44100,11.418,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Alarm_01.wav
+Badius,Alarm,2,0.613,0.613,44100,11.418,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Alarm_02.wav
+Badius,Alarm,3,0.613,0.613,44100,11.418,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Alarm_03.wav
+Badius,Alarm,4,0.613,0.613,44100,11.418,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Alarm_04.wav
+Badius,Alarm,5,0.613,0.613,44100,11.418,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Alarm_05.wav
+Badius,Alarm,6,0.613,0.613,44100,11.418,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Alarm_06.wav
+Badius,Alarm,7,0.613,0.613,44100,11.418,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Alarm_07.wav
+Badius,Copulation,0,5.0,5.0,44100,11.817,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Copulation_00.wav
+Badius,Copulation,1,5.0,5.0,44100,11.817,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Copulation_01.wav
+Badius,Copulation,2,5.0,5.0,44100,11.817,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Copulation_02.wav
+Badius,Copulation,3,5.0,5.0,44100,11.817,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Copulation_03.wav
+Badius,Copulation,4,5.0,5.0,44100,11.817,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Copulation_04.wav
+Badius,Copulation,5,5.0,5.0,44100,11.817,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Copulation_05.wav
+Badius,Copulation,6,5.0,5.0,44100,11.817,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Copulation_06.wav
+Badius,Copulation,7,5.0,5.0,44100,11.817,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Badius_Copulation_07.wav
+Campbelli,Alarm,0,0.779,0.779,44100,11.474,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Campbelli_Alarm_00.wav
+Campbelli,Alarm,1,0.779,0.779,44100,11.474,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Campbelli_Alarm_01.wav
+Campbelli,Alarm,2,0.779,0.779,44100,11.474,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Campbelli_Alarm_02.wav
+Campbelli,Alarm,3,0.779,0.779,44100,11.474,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Campbelli_Alarm_03.wav
+Campbelli,Alarm,4,0.779,0.779,44100,11.474,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Campbelli_Alarm_04.wav
+Campbelli,Alarm,5,0.779,0.779,44100,11.474,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Campbelli_Alarm_05.wav
+Campbelli,Alarm,6,0.779,0.779,44100,11.474,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Campbelli_Alarm_06.wav
+Campbelli,Alarm,7,0.779,0.779,44100,11.474,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Campbelli_Alarm_07.wav
+Diana,Alarm,0,2.99,2.99,44100,11.768,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Alarm_00.wav
+Diana,Alarm,1,2.99,2.99,44100,11.768,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Alarm_01.wav
+Diana,Alarm,2,2.99,2.99,44100,11.768,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Alarm_02.wav
+Diana,Alarm,3,2.99,2.99,44100,11.768,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Alarm_03.wav
+Diana,Alarm,4,2.99,2.99,44100,11.768,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Alarm_04.wav
+Diana,Alarm,5,2.99,2.99,44100,11.768,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Alarm_05.wav
+Diana,Alarm,6,2.99,2.99,44100,11.768,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Alarm_06.wav
+Diana,Alarm,7,2.99,2.99,44100,11.768,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Alarm_07.wav
+Diana,Contact,0,0.728,0.728,44100,11.924,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Contact_00.wav
+Diana,Contact,1,0.728,0.728,44100,11.924,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Contact_01.wav
+Diana,Contact,2,0.728,0.728,44100,11.924,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Contact_02.wav
+Diana,Contact,3,0.728,0.728,44100,11.924,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Contact_03.wav
+Diana,Contact,4,0.728,0.728,44100,11.924,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Contact_04.wav
+Diana,Contact,5,0.728,0.728,44100,11.924,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Contact_05.wav
+Diana,Contact,6,0.728,0.728,44100,11.924,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Contact_06.wav
+Diana,Contact,7,0.728,0.728,44100,11.924,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Contact_07.wav
+Diana,Trill,0,0.974,0.974,44100,12.259,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Trill_00.wav
+Diana,Trill,1,0.974,0.974,44100,12.259,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Trill_01.wav
+Diana,Trill,2,0.974,0.974,44100,12.259,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Trill_02.wav
+Diana,Trill,3,0.974,0.974,44100,12.259,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Trill_03.wav
+Diana,Trill,4,0.974,0.974,44100,12.259,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Trill_04.wav
+Diana,Trill,5,0.974,0.974,44100,12.259,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Trill_05.wav
+Diana,Trill,6,0.974,0.974,44100,12.259,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Trill_06.wav
+Diana,Trill,7,0.974,0.974,44100,12.259,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Diana_Trill_07.wav
+Petaurista,Alarm,0,1.119,1.119,44100,12.041,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Petaurista_Alarm_00.wav
+Petaurista,Alarm,1,1.119,1.119,44100,12.041,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Petaurista_Alarm_01.wav
+Petaurista,Alarm,2,1.119,1.119,44100,12.041,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Petaurista_Alarm_02.wav
+Petaurista,Alarm,3,1.119,1.119,44100,12.041,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Petaurista_Alarm_03.wav
+Petaurista,Alarm,4,1.119,1.119,44100,12.041,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Petaurista_Alarm_04.wav
+Petaurista,Alarm,5,1.119,1.119,44100,12.041,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Petaurista_Alarm_05.wav
+Petaurista,Alarm,6,1.119,1.119,44100,12.041,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Petaurista_Alarm_06.wav
+Petaurista,Alarm,7,1.119,1.119,44100,12.041,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Petaurista_Alarm_07.wav
+Polykomus,Alarm,0,5.0,5.0,44100,12.908,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Polykomus_Alarm_00.wav
+Polykomus,Alarm,1,5.0,5.0,44100,12.908,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Polykomus_Alarm_01.wav
+Polykomus,Alarm,2,5.0,5.0,44100,12.908,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Polykomus_Alarm_02.wav
+Polykomus,Alarm,3,5.0,5.0,44100,12.908,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Polykomus_Alarm_03.wav
+Polykomus,Alarm,4,5.0,5.0,44100,12.908,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Polykomus_Alarm_04.wav
+Polykomus,Alarm,5,5.0,5.0,44100,12.908,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Polykomus_Alarm_05.wav
+Polykomus,Alarm,6,5.0,5.0,44100,12.908,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Polykomus_Alarm_06.wav
+Polykomus,Alarm,7,5.0,5.0,44100,12.908,notebooks/eval/samples/tangoflux_full_fine_tuning_v2_hybrid/Polykomus_Alarm_07.wav

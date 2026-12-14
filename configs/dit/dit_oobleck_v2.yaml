@@ -50,7 +50,7 @@ train:
   ckpt: out/dit_oobleck_v2/dit_oobleck.pt
   ckpt_dir: out/dit_oobleck_v2/checkpoints
   resume: null
-  epochs: 400
+  epochs: 300
   batch_size: 32
   lr: 3e-4
   weight_decay: 5e-2

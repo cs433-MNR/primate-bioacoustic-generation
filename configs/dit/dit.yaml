@@ -6,6 +6,7 @@
 #   --config-name dit_encodec      -> out/dit_encodec/      (EnCodec 3s,  d=192, L=4, H=4, alpha=0.5, 2.85M params)
 #   --config-name dit_oobleck_repa -> out/dit_oobleck_repa/ (Oobleck 10s + REPA + duration_cond + length_bucketed)
 #   --config-name dit_oobleck_v2   -> out/dit_oobleck_v2/   (Oobleck 10s d=256 + hierarchical sampling + annealed REPA + latent aug + Interval CFG)
+#   --config-name dit_oobleck_v3   -> out/dit_oobleck_v3/   (Oobleck 10s d=256 + joint cond MLP + REPA 0.30->0.10 floor + v2 upgrades)
 #
 # Usage examples:
 #   uv run python src/dataset/encode.py --config-name oobleck
@@ -35,6 +36,7 @@ model:
   n_heads: 8
   dropout: 0.1
   use_duration_cond: false        # set true to enable explicit DurationEmbedder conditioning
+  use_joint_cond_mlp: false       # set true to replace sp_emb + ct_emb with MLP([sp_emb; ct_emb])
 
 train:
   cache: ${data.cache}

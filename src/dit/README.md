@@ -23,7 +23,9 @@ src/dit
 * **Global Conditioning**: The conditioning vector `cond` `(B, D)` is the sum of:
   * the continuous timestep `t` in `[0, 1]` encoded via sinusoidal features and a 2-layer SiLU MLP (`TimestepEmbedder`).
   * learnable embeddings for `species` and `calltype`, each with an extra null token for independent Classifier-Free Guidance dropout. Both accept either hard integer class IDs `(B,)` or soft probability distributions `(B, S)` / `(B, C)` (e.g., for AVEX soft-labeling, where all-zero rows map to the learnable null token).
-  * *(Optional, `use_duration_cond=True`)* clip duration in seconds encoded via `DurationEmbedder` (sinusoidal features on `log1p(duration_sec)` + zero-initialized 2-layer SiLU MLP). Kept fixed across conditional and unconditional CFG branches at inference so guidance preserves the requested length.
+    * **v0 / v1 / v2 (`use_joint_cond_mlp=False`):** Combined additively (`sp_emb + ct_emb`).
+    * **v3 (`use_joint_cond_mlp=True`):** Concatenated `[sp_emb; ct_emb]` (`2D`) and passed through a 2-layer SiLU MLP (`cond_mlp`: `2D -> D -> D`), allowing nonlinear `(species, calltype)` interactions so species-level `Alarm` bias does not bleed additively into rarer call types (`Contact`, `Copulation`, `Watch Call`, `Trill`).
+  * *(Optional, `use_duration_cond=True`, v1+)* clip duration in seconds encoded via `DurationEmbedder` (sinusoidal features on `log1p(duration_sec)` + zero-initialized 2-layer SiLU MLP). Kept fixed across conditional and unconditional CFG branches at inference so guidance preserves the requested length.
 
 * **Input projection** & `DiTBlock`: Projects `x_t` from `D_lat -> D`, then passes it through `L` Transformer blocks, each built according to:
   * `adaLN-Zero modulation:` A zero-initialized `SiLU -> Linear(D -> 6D)` layer predicts scale, shift, and residual gate parameters `(γ1, β1, α1, γ2, β2, α2)` from `cond`, so each block initializes near the identity.
@@ -38,7 +40,9 @@ The architecture and training objective are inspired by:
 * W. Peebles and S. Xie, “Scalable Diffusion Models with Transformers,” Mar. 02, 2023, arXiv: arXiv:2212.09748. doi: [10.48550/arXiv.2212.09748](https://doi.org/10.48550/arXiv.2212.09748).
 * S. Yu et al., “Representation Alignment for Generation: Training Diffusion Transformers Is Easier Than You Think” (REPA), ICLR 2025, arXiv:2410.06940. doi: [10.48550/arXiv.2410.06940](https://doi.org/10.48550/arXiv.2410.06940).
 
-Refer to the diagram below for a representation of the `SmallAudioDiT` architecture:
+### Original Architecture (`SmallAudioDiT` v0 — `dit_oobleck`, `dit_oobleck_256`, `dit_encodec`)
+
+Refer to the diagram below for the original `SmallAudioDiT` architecture (additive class conditioning, pure OT-CFM MSE loss):
 
 ```mermaid
 flowchart TD
@@ -111,6 +115,102 @@ flowchart TD
     CSUM --> FADALN
 ```
 
+### Modified Architecture (`SmallAudioDiT` v3 — `dit_oobleck_v3`)
+
+Compared to v0 above, **v3** introduces three architectural / training-graph additions (all opt-in via config flags so v0/v1/v2 remain fully runnable):
+1. **Joint Conditioning MLP (`use_joint_cond_mlp=True`):** Replaces additive `sp_emb + ct_emb` with `cond_mlp(Concat([sp_emb, ct_emb]))` (`2D -> D -> D`), still supporting hard IDs, soft labels, and independent CFG null tokens.
+2. **Explicit Duration Branch (`use_duration_cond=True`, introduced in v1):** Adds `DurationEmbedder(log1p(duration_sec))` (zero-initialized) into `cond`.
+3. **Training-Only REPA Branch (`repa.enabled=True`, introduced in v1, annealed in v2/v3):** Taps intermediate hidden states `h_k` from the middle `DiTBlock` (`k = L // 2 - 1`), projects via `REPAProjector` (`D -> max(2D, 768) -> 768`), and aligns with frozen AVEX/AVES teacher embeddings `e_bio` using annealed weight `lambda(epoch): 0.30 -> 0.10`. `REPAProjector` is discarded at inference (zero inference overhead).
+
+```mermaid
+flowchart TD
+    subgraph Inputs["Inputs (Train: Length-Bucketed + Latent-Augmented)"]
+        XT["Noisy Latent x_t: (B, T_trim, D_lat)"]
+        T["Timestep t: (B,) in [0, 1]"]
+        SP["Species: (B,) IDs or (B, S) soft probs"]
+        CT["Call Type: (B,) IDs or (B, C) soft probs"]
+        DUR["Duration (v1+): dur_sec (B,)"]
+        MASK["pad_mask: (B, T_trim)"]
+    end
+
+    subgraph CondBranch["Global Conditioning Branch (v3)"]
+        SIN["Sinusoidal Encoding: (B, 128)"]
+        TMLP["Timestep MLP: 128 -> D -> D"]
+
+        SPEMB["Embedding(S+1, D)"]
+        CTEMB["Embedding(C+1, D)"]
+        CONCAT["Concat [sp_vec; ct_vec]: (B, 2D)"]
+        JCMLP["Joint Cond MLP (v3): 2D -> D -> SiLU -> D"]
+
+        DSIN["Duration Sinusoidal on log1p(dur): (B, 64)"]
+        DMLP["Duration MLP (v1+, zero-init): 64 -> D -> D"]
+
+        CSUM(("Sum -> cond: (B, D)"))
+    end
+
+    T --> SIN --> TMLP --> CSUM
+    SP --> SPEMB --> CONCAT
+    CT --> CTEMB --> CONCAT
+    CONCAT --> JCMLP --> CSUM
+    DUR --> DSIN --> DMLP --> CSUM
+
+    INP["in_proj: Linear(D_lat -> D)"]
+    XT --> INP
+
+    subgraph Backbone["DiT Backbone (L = 6 Blocks, D = 256, H = 8)"]
+        B1["DiTBlocks 0 .. k (k = L//2 - 1 = 2): adaLN-Zero + 1D RoPE SDPA + SwiGLU"]
+        HK["Intermediate Hidden State h_k: (B, T_trim, D)"]
+        B2["DiTBlocks k+1 .. L-1: adaLN-Zero + 1D RoPE SDPA + SwiGLU"]
+        B1 --> HK --> B2
+    end
+
+    INP --> B1
+    CSUM -. "adaLN-Zero" .-> B1
+    CSUM -. "adaLN-Zero" .-> B2
+    MASK -. "attn_mask" .-> B1
+    MASK -. "attn_mask" .-> B2
+
+    subgraph REPA["Training-Only REPA Branch (v1+, Annealed 0.30 -> 0.10 in v3; Discarded at Inference)"]
+        PROJ["REPAProjector: Linear(D -> 768) -> SiLU -> Linear(768 -> 768)"]
+        EBIO["Frozen AVEX / AVES Teacher e_bio: (B, T_trim, 768)"]
+        LREPA["L_REPA: Masked -cos_sim(P(h_k), sg(e_bio)) | t >= 0.2, linear t-weight, skip uncond"]
+        PROJ --> LREPA
+        EBIO --> LREPA
+    end
+
+    HK -. "train only" .-> PROJ
+
+    subgraph OutHead["Output Head"]
+        FADALN["final_adaLN: SiLU -> Linear(D -> 2D, zero-init)"]
+        FNORM["final_norm: RMSNorm(D)"]
+        FMOD["Modulate: h * (1 + γ) + β"]
+        OUTP["out_proj: Linear(D -> D_lat, zero-init)"]
+        VPRED["Predicted Velocity v_pred: (B, T_trim, D_lat)"]
+
+        FADALN -. "γ, β" .-> FMOD
+        FNORM --> FMOD --> OUTP --> VPRED
+    end
+
+    B2 --> FNORM
+    CSUM --> FADALN
+
+    LFM["L_FM: Masked OT-CFM MSE(v_pred, x1 - x0)"]
+    LTOT["Total Train Loss: L_FM + λ(epoch) * L_REPA"]
+    INF["Inference: Midpoint ODE + Interval CFG [0.15, 0.80] (cfg_sp=1.8, cfg_ct=2.5, dur fixed)"]
+
+    VPRED --> LFM --> LTOT
+    LREPA --> LTOT
+    VPRED -. "eval / synth" .-> INF
+
+    style JCMLP fill:#fff3cd,stroke:#d97706,stroke-width:2px
+    style CONCAT fill:#fff3cd,stroke:#d97706
+    style DSIN fill:#e0f2fe,stroke:#0284c7
+    style DMLP fill:#e0f2fe,stroke:#0284c7,stroke-width:2px
+    style PROJ fill:#dcfce7,stroke:#16a34a,stroke-width:2px
+    style LREPA fill:#dcfce7,stroke:#16a34a
+    style INF fill:#f3e8ff,stroke:#7c3aed
+```
+
 ### Parameters
 
 The model has the following parameters:
@@ -127,6 +227,8 @@ The model has the following parameters:
 | Input Projection (`in_proj`) | $d_lD + D$   |   | 
 | Timestep MLP| $D^2 + FD + 2D$ |   |   
 | Class Embeddings | $(S+C+2) * D$| 2 unconditional CFG null-token|
+| *(Optional v1+)* Duration MLP (`dur_emb`) | $D^2 + 64D + 2D$ | Only when `use_duration_cond=True` (+82k @ $D=256$) |
+| *(Optional v3)* Joint Cond MLP (`cond_mlp`) | $3D^2 + 2D$ | Only when `use_joint_cond_mlp=True` (+197k @ $D=256$) |
 | Per DiTBlock | $DiT = 10 * D^2 + 3DH + 8D$ ||
 | Output Head (`final_norm`, `final_adaLN`, `out_proj`)| $2 D^2 + (d_l + 3)D + d_l$||
 
@@ -140,39 +242,39 @@ Thus in our case this would amount to $6 * 7.39M * B * T \approx 44.34BT$ FLOPs 
 
 With $58$ steps/epoch times $300$ epochs is $17\,400$ steps -> $5.5$ PFLOPs total training
 
-> **Note on model sizes:** The formula above evaluates to **~7.39M** at the class defaults (`d_model=256`, `n_layers=6`, `d_lat=128`). For the actual codecs trained below, the exact parameter counts are **2.82M** (`dit_oobleck`), **7.35M** (`dit_oobleck_256`), and **2.85M** (`dit_encodec`).
+> **Exact inference parameter counts (excluding training-only `REPAProjector`):** **2.82M** (`dit_oobleck`), **2.85M** (`dit_encodec`), **2.87M** (`dit_oobleck_repa`), **7.35M** (`dit_oobleck_256`), **7.44M** (`dit_oobleck_v2`), and **7.63M** (`dit_oobleck_v3`).
 
 ---
 
-## Trained Models
+## Model Evolution & Trained Runs
 
-Three `SmallAudioDiT` models have been trained from scratch on the Tai Primates dataset (`data/clips_mixit`: 1,879 `train` / 404 `val` clips, 59 steps/epoch at `batch_size=32`). Each model has a dedicated Hydra preset in `configs/dit/` so its exact training configuration can be reproduced or resumed.
+All `SmallAudioDiT` generations are trained from scratch on the Tai Primates dataset (`data/clips_mixit`: 1,879 `train` / 404 `val` clips, 59 steps/epoch at `batch_size=32`). Every generation has its own immutable Hydra preset in `configs/dit/` so any version (from v0 to v3) can be reproduced, resumed, or evaluated independently.
 
-| Model Directory | Config (`configs/dit/`) | Codec & Latent Shape (`T × d_lat`) | Architecture (`D / L / H`, `dropout`) | Params | `sampler_alpha` | Epochs (Best Ep) | Best `val_loss` | W&B Run |
-|---|---|---|---|---:|---:|---|---:|---|
-| `out/dit_oobleck` | `dit_oobleck.yaml` | Oobleck (`44.1 kHz`, `21.53 Hz`, `10.0s`, `216 × 64`) | `192 / 4 / 4`, `0.1` | 2.82M (`2,823,808`) | `0.50` | 400 (`ep 390`) | **1.13845** | `dit-oobleck-d192-l4` (`r3dcs8ag`) |
-| `out/dit_oobleck_256` | `dit_oobleck_256.yaml` | Oobleck (`44.1 kHz`, `21.53 Hz`, `10.0s`, `216 × 64`) | `256 / 6 / 8`, `0.1` | 7.35M (`7,354,176`) | `0.75` | 200 / 400 (`ep 108`) | 1.15596 | `dit-oobleck-d256-l6` (`bg8vcz8f`) |
-| `out/dit_encodec` | `dit_encodec.yaml` | EnCodec (`24 kHz`, `75.0 Hz`, `3.0s`, `225 × 128`) | `192 / 4 / 4`, `0.1` | 2.85M (`2,848,448`) | `0.50` | 400 (`ep 380`) | **0.63241** | `dit-encodec-d192-l4` (`2jbj1gja`) |
+### Architecture & Training Progression (v0 → v1 REPA → v2 → v3)
+
+| Generation | Preset (`configs/dit/`) | Key Changes vs. Previous Generation | Params | Best Ep (`val_loss`) | AVEX `sp / ct / joint` (F1) | AVEX `recall` / `copy` | Perch 2.0 `joint` / `cov` / `FD` |
+|---|---|---|---:|---|---|---|---|
+| **v0** (EnCodec) | `dit_encodec.yaml` | Baseline OT-CFM DiT (`192/4/4`, additive cond, pair `alpha=0.5`, EnCodec 3s 75 Hz) | 2.85M | `ep 380` (`0.63241`) | *(pending eval)* | — | — |
+| **v0** (Oobleck 192) | `dit_oobleck.yaml` | Baseline OT-CFM DiT (`192/4/4`, additive cond, pair `alpha=0.5`, Oobleck 10s 21.5 Hz) | 2.82M | `ep 390` (`1.13845`) | `52.5 / 62.5 / 32.5%` (`0.255`) | `0.148` / `0.100` | `72.5%` / `0.262` / `0.2460` |
+| **v0** (Oobleck 256) | `dit_oobleck_256.yaml` | Scaled capacity (`256/6/8`, pair `alpha=0.75`); better recall/coverage/FD, earlier val peak | 7.35M | `ep 108` (`1.15596`) | `52.5 / 60.0 / 31.2%` (`0.248`) | `0.238` / `0.125` | `73.8%` / `0.213` / `0.2520` |
+| **v1** (REPA) | `dit_oobleck_repa.yaml` | + **Frame-level AVEX REPA** (`lambda=0.5` const) + **DurationEmbedder** + **length-bucketed batching** (`192/4/4`) | 2.87M | `ep 213` (`1.16476`) | **`62.5 / 66.2 / 45.0%`** (**`0.398`**) | `0.082` / `0.175` | `80.0%` / `0.246` / `0.2717` |
+| **v2** (Anti-Collapse) | `dit_oobleck_v2.yaml` | `256/6/8` + **hierarchical calltype sampling** (`alpha=0.6`) + **annealed REPA** (`0.25 -> 0.0`) + **latent aug** + **Interval CFG** `[0.15, 0.80]` | 7.44M | `ep 153` (`1.16919`) | `56.2 / 71.3 / 40.0%` (`0.371`) | `0.156` / `0.113` | **`85.0%`** / **`0.303`** / **`0.2381`** |
+| **v3** (Joint Cond + REPA Floor) | `dit_oobleck_v3.yaml` | v2 + **`JointCondMLP([sp_emb; ct_emb])`** (`2D -> D -> D`) + **non-zero REPA floor** (`0.30 -> 0.10` from 60% epochs) | 7.63M | *(ready to train)* | — | — | — |
 
 ### Shared Training Setup
 
-All three runs share the same OT-CFM objective and optimizer settings:
-- **Latent caches:** `data/latents/latents_oobleck_10s.pt` for both Oobleck runs; `data/latents/latents_encodec.pt` for EnCodec.
+All runs share the same core OT-CFM optimizer and evaluation protocol:
+- **Latent caches:** `data/latents/latents_oobleck_10s.pt` for all Oobleck runs; `data/latents/latents_encodec.pt` for EnCodec; `data/latents/repa_oobleck_10s_frame.pt` for REPA runs (v1/v2/v3).
 - **Optimization:** `AdamW` (`lr=3e-4`, `weight_decay=5e-2`, `betas=[0.9, 0.95]`), `CosineAnnealingLR` (`eta_min=1e-6`, `T_max=400`), `grad_clip=1.0`, `batch_size=32`.
-- **Flow Matching & Regularization:** `t_sampling=mixed` (50% Uniform `[0, 1]` + 50% Logit-Normal), `cfg_drop=0.15`, `ema_decay=0.995` (~2.3-epoch half-life at 59 steps/epoch), `sampler_min_count=10`, fixed `val_seed=42`.
-- **Checkpoints & Previews:** Best EMA checkpoint (`dit_<codec>.pt`), latest state (`*_last.pt`), periodic snapshots every 50 epochs (`checkpoints/*_epXXXX.pt`), and local `.wav` previews every 50 epochs (`40`-step `midpoint` ODE, `cfg_species=2.0`, `cfg_call=2.0`).
+- **Flow Matching & Regularization:** `t_sampling=mixed` (50% Uniform `[0, 1]` + 50% Logit-Normal), `cfg_drop=0.15`, `ema_decay=0.995` (~2.3-epoch half-life at 59 steps/epoch), `sampler_min_count=10`, fixed `val_seed=42` on pure OT-CFM `val/loss`.
+- **Checkpoints & Previews:** Best EMA checkpoint (`dit_<codec>.pt`), latest state (`*_last.pt`), periodic snapshots every 50 epochs (`checkpoints/*_epXXXX.pt`), and local `.wav` previews every 50 epochs (`40`-step `midpoint` ODE).
 
-### What We Observed Across the Three Runs
+### Key Takeaways Across Generations
 
-1. **`out/dit_oobleck` (Compact 2.82M Oobleck Baseline — Best Oobleck Generalization):**
-   - Trained cleanly for the full 400 epochs without overfitting: validation loss continued improving until **epoch 390** (`train_loss=1.08535`, `val_loss=1.13845`; final epoch 400 `val_loss=1.13851`).
-   - On the held-out evaluation benchmark (`out/final_eval/master_scorecard.csv`, 80 generated clips across target pairs), this from-scratch 2.82M DiT reached **52.5% AVEX species accuracy**, **62.5% call-type accuracy**, **32.5% joint accuracy** (`macro_joint_f1=0.255`), `fd_cos=0.4564`, `precision=0.713`, `recall=0.148`, and `coverage=0.328`.
-2. **`out/dit_oobleck_256` (Larger 7.35M Oobleck Capacity Ablation):**
-   - Scaled up `2.6×` in parameters (`d=256, L=6, H=8`) with more aggressive minority-class upsampling (`sampler_alpha=0.75`).
-   - Achieved lower training loss (`1.03418` at epoch 108, `0.99012` at epoch 200) but peaked much earlier on validation (**epoch 108**, `val_loss=1.15596`) and drifted upward to `1.16394` by epoch 200 (where the run was stopped). On ~1.9k clips without a pretrained prior or auxiliary representation loss, extra DiT capacity memorizes training clips faster than it improves generalization.
-3. **`out/dit_encodec` (Compact 2.85M EnCodec Comparison):**
-   - Matched in architecture and hyperparameters to `out/dit_oobleck` (`d=192, L=4, H=4`, `sampler_alpha=0.5`), trained for 400 epochs with steady convergence to **epoch 380** (`train_loss=0.60683`, `val_loss=0.63241`; final epoch 400 `val_loss=0.63253`).
-   - Note that EnCodec's raw flow-matching MSE (`~0.63`) is **not directly comparable** to Oobleck's (`~1.14`): EnCodec uses deterministic continuous pre-RVQ encoder features (`d_lat=128`) at `75 Hz` over `3.0s`, whereas Oobleck is a highly compressed `44.1 kHz` stochastic VAE latent (`d_lat=64`) at `21.53 Hz` over `10.0s` (with higher per-dimension variance and higher entropy per token). Always compare codecs via downstream audio metrics (AVEX accuracy, `fd_cos`, precision/recall) rather than raw latent MSE.
+1. **v0 (`dit_oobleck` vs. `dit_oobleck_256`):** The compact 2.82M model generalized cleanly to epoch 390 (`val_loss=1.13845`), whereas scaling to 7.35M without extra regularization peaked early (epoch 108) on `val_loss`, though `dit_oobleck_256` showed noticeably stronger diversity (`recall=0.238`, `coverage=0.377`). Note that `dit_encodec`'s lower raw MSE (`0.63241`) is not directly comparable to Oobleck's (`~1.14`) because EnCodec uses deterministic pre-RVQ 75 Hz encoder features over 3s whereas Oobleck is a compressed 21.53 Hz stochastic VAE latent over 10s.
+2. **v1 (`dit_oobleck_repa`):** Adding frame-level AVEX REPA (`lambda=0.5`), `DurationEmbedder`, and length-bucketed batching boosted AVEX joint accuracy by **+12.5%** (`32.5% -> 45.0%`, macro F1 `0.255 -> 0.398`) and Perch 2.0 joint accuracy (`72.5% -> 80.0%`), but constant `lambda=0.5` pulled hidden representations tightly toward memorized training clips (`recall` dropped `0.148 -> 0.082`, `copy_rate` rose `0.100 -> 0.175`).
+3. **v2 (`dit_oobleck_v2`):** Combining `256/6/8` capacity with hierarchical calltype-balanced sampling (reducing `Alarm`'s batch share from ~58% to ~28%), on-the-fly latent augmentation, annealed REPA (`0.25 -> 0.0`), and asymmetric Interval CFG `[0.15, 0.80]` lifted AVEX `ct_acc` to **71.3%**, doubled AVEX `recall` (`0.082 -> 0.156`), cut `copy_rate` (`0.175 -> 0.113`), and reached **#1 overall on Perch 2.0** (`85.0%` joint accuracy matching real test audio, `0.303` coverage, `0.2381` FD, `0.0209` MMD — outperforming `AudioLDM2`).
+4. **v3 (`dit_oobleck_v3`):** Targets the remaining gap between Perch 2.0 (`85.0%`) and AVEX (`40.0%`) by (a) replacing additive `sp_emb + ct_emb` with `JointCondMLP([sp_emb; ct_emb])` so non-`Alarm` pairs get orthogonal conditioning directions free from species-level `Alarm` bias, and (b) annealing REPA to a non-zero floor (`0.30 -> 0.10` from 60% epochs) instead of `0.0`. *(Tip: also evaluate later snapshots like `ep0300` / `_last.pt` alongside best `val_loss`, since pure FM MSE often plateaus around epochs 150–220 while semantic conditioning and annealed diversity continue refining through epoch 400.)*
 
 ---
 
@@ -218,14 +320,15 @@ Most primate vocalizations are 1–3s inside a 10s Oobleck cache (`T=216`). `Len
 - **On-the-fly latent augmentation (`aug.enabled=true`):** Train-only random temporal trim/shift (`max_shift_frames=4`, keeping `pad_mask`, `duration`, and 3D `repa_target` synced), small VAE posterior Gaussian jitter (`jitter_std=0.03`), and optional gentle same-class Mixup (`mixup_prob=0.15`, `mixup_min_w=0.85`).
 - **Interval CFG (`generation.cfg_interval=[0.15, 0.80]`):** Applies CFG only on mid-timesteps `[t_lo, t_hi]` and uses plain conditional velocity (`cfg=1.0`) outside that window, increasing sample diversity (`recall`, `gen_div`) while saving NFE.
 
-| Section | Key | `dit_oobleck_repa.yaml` | `dit_oobleck_v2.yaml` | Notes |
-|---|---|---|---|---|
-| `model` | `d_model / n_layers / n_heads`, `use_duration_cond` | `192 / 4 / 4`, `true` | `256 / 6 / 8`, `true` | `use_duration_cond=false` keeps legacy `state_dict`. |
-| `train` | `balance_mode`, `sampler_alpha` | `pair`, `0.5` | `hierarchical`, `0.6` | `hierarchical` prevents `Alarm` from dominating >55% of batches. |
-| `train` | `length_bucketed`, `bucket_pool_mult`, `pad_multiple` | `true`, `8`, `8` | `true`, `8`, `8` | Class-balanced megabatch bucketing + dynamic trailing-pad trimming. |
-| `repa` | `enabled`, `lambda`, `anneal_start_frac -> lambda_end` | `true`, `0.5`, `1.0` (const) | `true`, `0.25`, `0.6 -> 0.0` | Linearly decays REPA weight over the final 40% of epochs. |
-| `aug` | `enabled`, `max_shift_frames`, `jitter_std`, `mixup_prob` | `false` | `true`, `4`, `0.03`, `0.15` | Train-only on-the-fly latent augmentation. |
-| `generation` | `cfg_species`, `cfg_call`, `cfg_interval` | `2.0`, `2.0`, `[0.0, 1.0]` | `1.8`, `2.5`, `[0.15, 0.80]` | Asymmetric Interval CFG boosts diversity and non-`Alarm` call fidelity. |
+| Section | Key | `dit_oobleck_repa.yaml` (v1) | `dit_oobleck_v2.yaml` (v2) | `dit_oobleck_v3.yaml` (v3) | Notes |
+|---|---|---|---|---|---|
+| `model` | `d_model / n_layers / n_heads` | `192 / 4 / 4` | `256 / 6 / 8` | `256 / 6 / 8` | Capacity matched to v0 baselines. |
+| `model` | `use_duration_cond`, `use_joint_cond_mlp` | `true`, `false` | `true`, `false` | `true`, `true` | Both default `false` to preserve legacy `state_dict`. |
+| `train` | `balance_mode`, `sampler_alpha` | `pair`, `0.5` | `hierarchical`, `0.6` | `hierarchical`, `0.6` | `hierarchical` prevents `Alarm` from dominating >55% of batches. |
+| `train` | `length_bucketed`, `bucket_pool_mult`, `pad_multiple` | `true`, `8`, `8` | `true`, `8`, `8` | `true`, `8`, `8` | Class-balanced megabatch bucketing + dynamic trailing-pad trimming. |
+| `repa` | `enabled`, `lambda`, `anneal_start_frac -> lambda_end` | `true`, `0.5`, `1.0` (const) | `true`, `0.25`, `0.6 -> 0.0` | `true`, `0.30`, `0.6 -> 0.10` | Non-zero `0.10` floor keeps AVEX alignment without prototype collapse. |
+| `aug` | `enabled`, `max_shift_frames`, `jitter_std`, `mixup_prob` | `false` | `true`, `4`, `0.03`, `0.15` | `true`, `4`, `0.03`, `0.15` | Train-only on-the-fly latent augmentation. |
+| `generation` | `cfg_species`, `cfg_call`, `cfg_interval` | `2.0`, `2.0`, `[0.0, 1.0]` | `1.8`, `2.5`, `[0.15, 0.80]` | `1.8`, `2.5`, `[0.15, 0.80]` | Asymmetric Interval CFG boosts diversity and non-`Alarm` call fidelity. |
 
 ---
 
@@ -257,6 +360,9 @@ uv run python src/dit/trainer.py --config-name dit_oobleck_repa
 
 # Train Oobleck DiT v2 (d=256 + hierarchical sampling + annealed REPA + latent aug + Interval CFG):
 uv run python src/dit/trainer.py --config-name dit_oobleck_v2
+
+# Train Oobleck DiT v3 (v2 + JointCondMLP([sp_emb; ct_emb]) + non-zero REPA floor 0.30 -> 0.10):
+uv run python src/dit/trainer.py --config-name dit_oobleck_v3
 
 # Override hyperparameters via Hydra (e.g. DAC needs wider d_model, disable W&B)
 uv run python src/dit/trainer.py --config-name dit_oobleck data.codec=dac data.cache=data/latents/latents_dac.pt model.d_model=512 model.n_heads=8 wandb.enabled=false
@@ -303,6 +409,9 @@ uv run python src/dit/generation.py --config-name dit_oobleck generation.species
 
 # REPA + duration-conditioned Oobleck checkpoint (configs/dit/dit_oobleck_repa.yaml)
 uv run python src/dit/generation.py --config-name dit_oobleck_repa generation.species=Diana generation.calltype=Alarm generation.n_samples=4
+
+# v3 checkpoint with JointCondMLP + asymmetric Interval CFG (configs/dit/dit_oobleck_v3.yaml)
+uv run python src/dit/generation.py --config-name dit_oobleck_v3 generation.species=Diana generation.calltype=Contact generation.n_samples=4
 
 # Larger 7.35M Oobleck checkpoint (configs/dit/dit_oobleck_256.yaml)
 uv run python src/dit/generation.py --config-name dit_oobleck_256 generation.species=Diana generation.calltype=Alarm generation.n_samples=4

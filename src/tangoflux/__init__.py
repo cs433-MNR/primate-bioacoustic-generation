@@ -10,6 +10,7 @@ from .flow import maybe_pad_latents, sample_tangoflux_ode, sample_timesteps, tan
 from .generation import (
     LoadedTangoFlux,
     benchmark_model_pairs,
+    discover_tangoflux_checkpoints,
     evaluate_generation,
     generate_latents,
     load_tangoflux_bundle,
@@ -66,4 +67,5 @@ __all__ = [
     "synth",
     "evaluate_generation",
     "benchmark_model_pairs",
+    "discover_tangoflux_checkpoints",
 ]

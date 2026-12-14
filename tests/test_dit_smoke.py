@@ -381,9 +381,76 @@ def test_interval_cfg_latent_aug_hierarchical_and_repa_anneal(tmp_path):
     ct1_mass = w_t[ct_all == 1].sum().item()
     assert abs(ct0_mass / (ct0_mass + ct1_mass) - 0.5) < 1e-6
 
-    # 4. REPA annealing schedule
+    # 4. REPA annealing schedule (including v3 non-zero floor 0.30 -> 0.10)
     assert _scheduled_repa_lambda(1, 100, 0.25, 0.0, 1.0) == pytest.approx(0.25)
     assert _scheduled_repa_lambda(100, 100, 0.25, 0.0, 1.0) == pytest.approx(0.25)
     assert _scheduled_repa_lambda(50, 101, 0.25, 0.0, 0.6) == pytest.approx(0.25)
     assert _scheduled_repa_lambda(81, 101, 0.25, 0.0, 0.6) == pytest.approx(0.125)
     assert _scheduled_repa_lambda(101, 101, 0.25, 0.0, 0.6) == pytest.approx(0.0)
+    assert _scheduled_repa_lambda(61, 101, 0.30, 0.10, 0.6) == pytest.approx(0.30)
+    assert _scheduled_repa_lambda(81, 101, 0.30, 0.10, 0.6) == pytest.approx(0.20)
+    assert _scheduled_repa_lambda(101, 101, 0.30, 0.10, 0.6) == pytest.approx(0.10)
+
+
+def test_v3_joint_cond_mlp_and_backward_compat():
+    # Legacy default must NOT create cond_mlp
+    legacy = _tiny_dit().eval()
+    assert not legacy.use_joint_cond_mlp
+    assert not hasattr(legacy, "cond_mlp")
+
+    # v3 model with both use_duration_cond and use_joint_cond_mlp
+    torch.manual_seed(0)
+    model = SmallAudioDiT(
+        d_lat=8,
+        d_model=16,
+        n_layers=2,
+        n_heads=2,
+        n_species=6,
+        n_calls=5,
+        dropout=0.1,
+        use_duration_cond=True,
+        use_joint_cond_mlp=True,
+    ).eval()
+    assert model.use_joint_cond_mlp and hasattr(model, "cond_mlp")
+
+    B, T, D_lat = 2, 10, 8
+    x_t = torch.randn(B, T, D_lat)
+    t = torch.tensor([0.3, 0.7])
+    sp = torch.tensor([0, 6])  # 6 = null species
+    ct = torch.tensor([1, 5])  # 5 = null calltype
+    mask = torch.ones(B, T, dtype=torch.bool)
+    dur = torch.tensor([1.5, 2.5])
+
+    # Hard IDs vs matching soft one-hot / all-zero null row must match identically
+    v_hard = model(x_t, t, sp, ct, pad_mask=mask, duration=dur)
+    sp_soft = torch.zeros(B, 6)
+    sp_soft[0, 0] = 1.0
+    ct_soft = torch.zeros(B, 5)
+    ct_soft[0, 1] = 1.0
+    v_soft = model(x_t, t, sp_soft, ct_soft, pad_mask=mask, duration=dur)
+    assert torch.allclose(v_hard, v_soft, atol=1e-5)
+
+    # Backward pass updates cond_mlp + dur_emb
+    model.train()
+    loss = flow_matching_loss(model, x_t, sp, ct, mask, duration=dur, cfg_drop=0.15)
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert model.cond_mlp[0].weight.grad is not None
+    assert model.cond_mlp[2].weight.grad is not None
+
+    # Inference with Interval CFG
+    model.eval()
+    z = sample_ode(
+        model,
+        shape=(2, 8, 8),
+        species=torch.tensor([0, 1]),
+        calltype=torch.tensor([1, 2]),
+        steps=4,
+        cfg_species=1.8,
+        cfg_call=2.5,
+        cfg_interval=(0.15, 0.80),
+        duration=2.0,
+        seed=42,
+        device="cpu",
+    )
+    assert z.shape == (2, 8, 8) and torch.all(torch.isfinite(z))

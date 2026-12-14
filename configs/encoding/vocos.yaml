@@ -1,0 +1,30 @@
+# Dataset encoding configuration for Log-Mel + Vocos (24 kHz mono, 93.75 Hz, d_lat=100)
+#
+# Usage:
+#   uv run python src/dataset/encode.py --config-name vocos
+#   uv run python src/dataset/encode.py --config-name vocos max_items=20
+
+device: auto
+
+codec: vocos
+codec_kwargs:
+  model_id: charactr/vocos-mel-24khz
+
+clips_dir: data/clips_mixit
+delimiter: ";"
+cache: data/latents/latents_vocos_5s.pt
+max_sec: 5.0                      # 469 frames @ 93.75 Hz (d_lat=100); trimmed dynamically when length_bucketed=true
+max_items: null
+val_ratio: 0.15
+test_ratio: 0.15
+group_by_source: true
+seed: 42
+
+hydra:
+  run:
+    dir: out/logs
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log

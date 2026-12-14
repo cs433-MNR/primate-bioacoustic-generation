@@ -303,6 +303,7 @@ def make_balanced_loader(
     min_count: int = 10,
     alpha: float = 0.5,
     exclude_below: int = 0,
+    balance_mode: str = "pair",
     length_bucketed: bool = False,
     bucket_pool_mult: int = 8,
     trim_pad: Optional[bool] = None,
@@ -310,9 +311,13 @@ def make_balanced_loader(
 ) -> DataLoader:
     """Build a training DataLoader with tempered power-law sampling over `(species, calltype)`.
 
-    Each clip from a `(species, calltype)` pair with count `c` receives sampling weight
-    `1 / (max(c, min_count) ** alpha)`, preventing ultra-rare pairs from being oversampled
-    to the point of exact memorization while still boosting mid/tail classes.
+    Supports two balancing modes (`balance_mode`):
+    - `"pair"` *(default, legacy)*: Each clip from a `(species, calltype)` pair with count `c`
+      receives sampling weight `1 / (max(c, min_count) ** alpha)`.
+    - `"hierarchical"`: Balances across `calltype` first (assigning calltype `ct` total mass
+      `N_ct / (max(N_ct, min_count) ** alpha)`), then distributes each calltype's mass across
+      its species proportionally to `c / (max(c, min_count) ** alpha)`. Prevents calltypes that
+      appear in many species (e.g., `Alarm` across 6/10 pairs) from dominating >55% of batches.
 
     - `alpha = 0.0`: natural / instance-balanced sampling (every clip equally likely).
     - `alpha = 0.5`: square-root tempered sampling (default).
@@ -332,6 +337,8 @@ def make_balanced_loader(
         alpha (float, optional): Tempering exponent in `[0.0, 1.0]`. Defaults to `0.5`.
         exclude_below (int, optional): Exclude pairs with fewer than `exclude_below` clips
             in `dataset` by assigning weight `0.0` (`0` keeps all pairs). Defaults to `0`.
+        balance_mode (str, optional): `"pair"` (flat pair weighting) or `"hierarchical"`
+            (calltype-first, then species within calltype). Defaults to `"pair"`.
         length_bucketed (bool, optional): If `True`, groups class-balanced samples into
             similar-length batches via `LengthBucketBatchSampler` and trims trailing padding.
             Defaults to `False` (preserves exact legacy behavior).
@@ -351,10 +358,38 @@ def make_balanced_loader(
         raise ValueError(f"`alpha` must be >= 0.0, got {alpha}.")
     if exclude_below < 0:
         raise ValueError(f"`exclude_below` must be >= 0, got {exclude_below}.")
+    if balance_mode not in ("pair", "hierarchical"):
+        raise ValueError(f"Unsupported balance_mode={balance_mode!r}. Expected 'pair' or 'hierarchical'.")
 
     pairs = list(zip(dataset.species.tolist(), dataset.calltypes.tolist()))
     counts = Counter(pairs)
-    weights = [0.0 if counts[p] < exclude_below else 1.0 / (max(counts[p], min_count) ** alpha) for p in pairs] # sample weight dataset with cap
+    if balance_mode == "pair":
+        weights = [
+            0.0 if counts[p] < exclude_below else 1.0 / (max(counts[p], min_count) ** alpha)
+            for p in pairs
+        ]
+    else:
+        active_counts = {p: c for p, c in counts.items() if c >= exclude_below}
+        ct_totals: Counter[int] = Counter()
+        for (_sp, ct), c in active_counts.items():
+            ct_totals[ct] += c
+        ct_mass = {
+            ct: float(n_ct) / (max(n_ct, min_count) ** alpha)
+            for ct, n_ct in ct_totals.items()
+        }
+        sp_raw = {
+            p: float(c) / (max(c, min_count) ** alpha)
+            for p, c in active_counts.items()
+        }
+        ct_sp_sum: dict[int, float] = {}
+        for (_sp, ct), raw_w in sp_raw.items():
+            ct_sp_sum[ct] = ct_sp_sum.get(ct, 0.0) + raw_w
+        pair_clip_weight = {
+            p: (ct_mass[p[1]] * (sp_raw[p] / ct_sp_sum[p[1]])) / float(c)
+            for p, c in active_counts.items()
+        }
+        weights = [pair_clip_weight.get(p, 0.0) for p in pairs]
+
     n_active = sum(1 for w in weights if w > 0.0) # check if there is at least one. 
     if n_active == 0:
         raise ValueError(f"All clips were excluded by `exclude_below={exclude_below}`")

@@ -190,6 +190,7 @@ def train(cfg: ConfigSource) -> Path:
     aug_cfg = cfg.get("aug", {}) or {}
 
     use_duration_cond = bool(model_cfg.get("use_duration_cond", False))
+    use_joint_cond_mlp = bool(model_cfg.get("use_joint_cond_mlp", False))
     repa_enabled = bool(repa_cfg.get("enabled", False))
     repa_cache_raw = repa_cfg.get("cache", None) if repa_enabled else None
     if repa_enabled:
@@ -284,6 +285,8 @@ def train(cfg: ConfigSource) -> Path:
     )
     if use_duration_cond:
         arch_cfg["use_duration_cond"] = True
+    if use_joint_cond_mlp:
+        arch_cfg["use_joint_cond_mlp"] = True
     model = SmallAudioDiT(**arch_cfg).to(dev)
 
     # Exponential Moving Average smoothed copy of the model. 
@@ -328,6 +331,8 @@ def train(cfg: ConfigSource) -> Path:
         extras.append(f"balance={balance_mode}")
     if use_duration_cond:
         extras.append("duration_cond=on")
+    if use_joint_cond_mlp:
+        extras.append("joint_cond_mlp=on")
     if length_bucketed:
         extras.append(f"length_bucketed=on(pool={bucket_pool_mult}x,mult={pad_multiple})")
     if aug_active:
@@ -415,6 +420,7 @@ def train(cfg: ConfigSource) -> Path:
     run_meta = {
         **arch_cfg,
         "use_duration_cond": use_duration_cond,
+        "use_joint_cond_mlp": use_joint_cond_mlp,
         "codec": dataset.codec_name,
         "codec_sr": dataset.codec_sr,
         "codec_stride": dataset.codec_stride,

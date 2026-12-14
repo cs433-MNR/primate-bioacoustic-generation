@@ -402,7 +402,9 @@ DEFAULT_CKPT_ROOTS: tuple[str, ...] = (
     "out/dit_oobleck_256",
     "out/dit_oobleck_repa",
     "out/dit_oobleck_v2",
+    "out/dit_oobleck_v3",
     "out/dit_encodec",
+    "out/dit_vocos",
     "out/dit2",
 )
 
