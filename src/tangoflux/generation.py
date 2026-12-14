@@ -46,6 +46,9 @@ from .prompts import (
 _OOBLECK_SR = 44100
 _OOBLECK_STRIDE = 2048
 _OOBLECK_DLAT = 64
+# Exact parameter count of default TangoFluxBackbone(TangoFluxConfig()):
+# 516,695,616 (FluxTransformer2DModel) + 1,049,600 (fc) + 264,320 (duration_emebdder)
+_DEFAULT_TANGOFLUX_BASE_PARAMS = 518_009_536
 
 _CLI_FLAGS = {
     "--ckpt",
@@ -225,6 +228,26 @@ def discover_tangoflux_checkpoints(
                 continue
             acfg = dict(meta.get("adapter_config", {}))
             role = "last" if p.stem.endswith("_last") else ("snapshot" if "_ep" in p.stem else "best")
+            trainable_sd = meta.get("trainable") or meta.get("ema") or {}
+            lora_params = sum(int(t.numel()) for k, t in trainable_sd.items() if "lora_" in k)
+            transformer_params = sum(
+                int(t.numel())
+                for k, t in trainable_sd.items()
+                if k.startswith("backbone.transformer.") and "lora_" not in k
+            )
+            fc_params = sum(int(t.numel()) for k, t in trainable_sd.items() if k.startswith("backbone.fc."))
+            class_adapter_params = sum(
+                int(t.numel()) for k, t in trainable_sd.items() if k.startswith("class_adapter.")
+            )
+            trainable_params = sum(int(t.numel()) for t in trainable_sd.values())
+            full_ft = bool(acfg.get("full_finetune", False))
+            base_params = _DEFAULT_TANGOFLUX_BASE_PARAMS
+            total_params = (
+                base_params + class_adapter_params
+                if full_ft
+                else base_params + lora_params + class_adapter_params
+            )
+            trainable_pct = round(100.0 * trainable_params / max(1, total_params), 2)
             rows.append(
                 {
                     "run_dir": str(root_path),
@@ -234,10 +257,17 @@ def discover_tangoflux_checkpoints(
                     "epoch": int(meta.get("epoch", -1)),
                     "train_loss": round(float(meta.get("loss", float("nan"))), 4),
                     "val_loss": round(float(meta.get("val_loss", float("nan"))), 4),
-                    "full_finetune": bool(acfg.get("full_finetune", False)),
+                    "full_finetune": full_ft,
                     "lora_r": int(acfg.get("lora_r", 0) or 0),
                     "class_residuals": bool(acfg.get("use_class_residuals", False)),
                     "class_tokens": bool(acfg.get("use_class_tokens", False)),
+                    "total_params": total_params,
+                    "trainable_params": trainable_params,
+                    "trainable_pct": trainable_pct,
+                    "lora_params": lora_params,
+                    "transformer_params": transformer_params,
+                    "fc_params": fc_params,
+                    "class_adapter_params": class_adapter_params,
                     "max_frames": int(meta.get("max_frames", -1)),
                     "size_MB": round(p.stat().st_size / (1024 ** 2), 1),
                     "has_ema": "ema" in meta,
