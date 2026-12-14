@@ -270,6 +270,16 @@ class SmallAudioDiT(nn.Module):
             return v_pred, hidden_out
         return v_pred
 
+    def parameter_counts(self) -> dict[str, int]:
+        """Summarize total, trainable, and per-submodule parameter counts."""
+        counts: dict[str, int] = {
+            "total": sum(p.numel() for p in self.parameters()), # full count
+            "trainable": sum(p.numel() for p in self.parameters() if p.requires_grad),
+        }
+        for name, mod in self.named_children(): # submodules count
+            counts[name] = sum(p.numel() for p in mod.parameters())
+        return counts
+
 
 def flow_matching_loss(
     model,

@@ -55,6 +55,7 @@ _CLI_FLAGS = {
     "--clips_dir",
     "--cache",
     "--max_sec",
+    "--max_frames",
     "--max_items",
     "--subset",
     "--seed",
@@ -231,6 +232,7 @@ def encode_dataset(
     clips_dir: Optional[PathLike] = None,
     cache: Optional[PathLike] = None,
     max_sec: Optional[float] = None,
+    max_frames: Optional[int] = None,
     max_items: Optional[int] = None,
     seed: Optional[int] = None,
     val_ratio: Optional[float] = None,
@@ -259,7 +261,12 @@ def encode_dataset(
             `<repo_root>/data/latents/latents_{codec}.pt` (or
             `<repo_root>/data/latents/latents_{codec}_subset{max_items}.pt` when `max_items`
             is set).
-        max_sec (float | None): Maximum clip duration in seconds (crop/pad). Defaults to 3.0.
+        max_sec (float | None): Maximum clip duration in seconds (crop/pad). Defaults to 3.0
+            when `max_frames` is not set. Ignored if `max_frames` is provided.
+        max_frames (int | None): Optional exact latent frame length (takes priority over
+            `max_sec` when both are set). Useful for pretrained models requiring fixed latent
+            lengths (e.g., `645` for TangoFlux, `1024` for Stable Audio Open). Computes
+            `max_samp = max_frames * codec.stride` for exact stride alignment.
         max_items (int | None): If positive, encode a stratified subset of at most `max_items`
             clips (useful for quick smoke tests). `None` encodes the full dataset.
         seed (int | None): RNG seed used for fallback splitting and subset sampling.
@@ -288,7 +295,8 @@ def encode_dataset(
     resolved_clips_dir = Path(
         pick_config(clips_dir, data_cfg, "clips_dir", "data/clips_mixit")
     )
-    resolved_max_sec = float(pick_config(max_sec, data_cfg, "max_sec", 3.0))
+    resolved_max_frames_raw = pick_config(max_frames, data_cfg, "max_frames", None)
+    resolved_max_sec_raw = pick_config(max_sec, data_cfg, "max_sec", None)
     resolved_max_items = pick_config(max_items, data_cfg, "max_items", None)
     if resolved_max_items is not None:
         resolved_max_items = int(resolved_max_items)
@@ -321,8 +329,24 @@ def encode_dataset(
 
     loaded_codec = load_codec(resolved_codec, device=resolved_device, **merged_codec_kwargs)
 
-    max_samp = int(resolved_max_sec * loaded_codec.sample_rate)
-    max_frames = max(1, math.ceil(max_samp / loaded_codec.stride))
+    if resolved_max_frames_raw is not None:
+        resolved_max_frames = int(resolved_max_frames_raw)
+        if resolved_max_frames <= 0:
+            raise ValueError(f"`max_frames` must be > 0, got {resolved_max_frames}.")
+        max_samp = resolved_max_frames * loaded_codec.stride
+        resolved_max_sec = float(max_samp) / float(loaded_codec.sample_rate)
+        if resolved_max_sec_raw is not None:
+            print(
+                f"Note: both max_frames={resolved_max_frames} and max_sec={resolved_max_sec_raw} "
+                f"were provided; using exact max_frames={resolved_max_frames} ({resolved_max_sec:.3f}s)."
+            )
+    else:
+        resolved_max_sec = float(resolved_max_sec_raw) if resolved_max_sec_raw is not None else 3.0
+        if resolved_max_sec <= 0.0:
+            raise ValueError(f"`max_sec` must be > 0, got {resolved_max_sec}.")
+        max_samp = int(resolved_max_sec * loaded_codec.sample_rate)
+        resolved_max_frames = max(1, math.ceil(max_samp / loaded_codec.stride))
+    max_frames_out = resolved_max_frames
 
     selected_clips = _collect_valid_clips(
         resolved_clips_dir,
@@ -352,16 +376,16 @@ def encode_dataset(
 
         wav = wav[:, :max_samp]
         n_valid_samp = int(wav.shape[1])
-        valid_frames = min(max_frames, max(1, math.ceil(n_valid_samp / loaded_codec.stride)))
+        valid_frames = min(max_frames_out, max(1, math.ceil(n_valid_samp / loaded_codec.stride)))
         if n_valid_samp < max_samp:
             wav = F.pad(wav, (0, max_samp - n_valid_samp))
 
         z = encode_audio(loaded_codec, (wav, loaded_codec.sample_rate)).squeeze(0).cpu()
-        z = z[:max_frames]
-        if z.shape[0] < max_frames:
-            z = F.pad(z, (0, 0, 0, max_frames - z.shape[0]))
+        z = z[:max_frames_out]
+        if z.shape[0] < max_frames_out:
+            z = F.pad(z, (0, 0, 0, max_frames_out - z.shape[0]))
 
-        mask = torch.zeros(max_frames, dtype=torch.bool)
+        mask = torch.zeros(max_frames_out, dtype=torch.bool)
         mask[:valid_frames] = True
 
         latents.append(z)
@@ -397,7 +421,7 @@ def encode_dataset(
             "codec_sr": loaded_codec.sample_rate,
             "codec_stride": loaded_codec.stride,
             "codec_kwargs": merged_codec_kwargs,
-            "max_frames": max_frames,
+            "max_frames": max_frames_out,
             "max_sec": float(resolved_max_sec),
             "clips_dir": str(resolved_clips_dir),
             "paths": rel_paths,
@@ -446,6 +470,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--clips_dir", type=str, default=None, help="Directory containing index.csv")
     parser.add_argument("--cache", type=str, default=None, help="Output .pt cache path")
     parser.add_argument("--max_sec", type=float, default=None, help="Max clip duration in seconds")
+    parser.add_argument(
+        "--max_frames",
+        type=int,
+        default=None,
+        help="Exact latent frame count (takes priority over --max_sec; e.g. 645 for TangoFlux)",
+    )
     parser.add_argument(
         "--max_items",
         "--subset",
@@ -500,7 +530,8 @@ def _uses_argparse_cli(argv: List[str]) -> bool:
     return any(arg.split("=", 1)[0] in _CLI_FLAGS for arg in argv)
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """CLI entrypoint dispatching between explicit `argparse` flags and Hydra configs."""
     if _uses_argparse_cli(sys.argv[1:]):
         args = _build_arg_parser().parse_args()
         extra: Dict[str, Any] = {}
@@ -514,6 +545,7 @@ if __name__ == "__main__":
             clips_dir=args.clips_dir,
             cache=args.cache,
             max_sec=args.max_sec,
+            max_frames=args.max_frames,
             max_items=args.max_items,
             seed=args.seed,
             val_ratio=args.val_ratio,
@@ -525,3 +557,7 @@ if __name__ == "__main__":
         )
     else:
         _hydra_main()
+
+
+if __name__ == "__main__":
+    main()

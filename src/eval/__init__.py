@@ -1,4 +1,4 @@
-"""Evaluation utilities (AVEX classification metrics for codecs and generative models)."""
+"""Evaluation utilities (AVEX classification, latent GMM, distribution, memorization & acoustic metrics)."""
 
 from .classification import (
     AVEX_SR,
@@ -8,18 +8,32 @@ from .classification import (
     evaluate_paired_classification,
     get_label_names,
     load_avex_classifier,
+    load_avex_classifier_dict,
     paired_avex,
     paired_avex_dict,
     prepare_audio_for_avex,
     print_per_class_report,
-    load_avex_classifier_dict
 )
 from .gmm import LatentGaussianMixture, pool_latents
+from .metrics import (
+    ACOUSTIC_FEATURE_KEYS,
+    acoustic_feature_distances,
+    cosine_similarity_metrics,
+    density_and_coverage,
+    distribution_metrics,
+    extract_acoustic_features,
+    extract_avex_embeddings,
+    frechet_distance,
+    memorization_metrics,
+    mmd_rbf,
+    ndb_and_jsd,
+)
 
 __all__ = [
     "AVEX_SR",
     "get_label_names",
     "load_avex_classifier",
+    "load_avex_classifier_dict",
     "prepare_audio_for_avex",
     "classify_avex",
     "paired_avex",
@@ -30,5 +44,15 @@ __all__ = [
     "print_per_class_report",
     "LatentGaussianMixture",
     "pool_latents",
-    "load_avex_classifier_dict"
+    "ACOUSTIC_FEATURE_KEYS",
+    "extract_avex_embeddings",
+    "frechet_distance",
+    "mmd_rbf",
+    "density_and_coverage",
+    "cosine_similarity_metrics",
+    "distribution_metrics",
+    "ndb_and_jsd",
+    "memorization_metrics",
+    "extract_acoustic_features",
+    "acoustic_feature_distances",
 ]

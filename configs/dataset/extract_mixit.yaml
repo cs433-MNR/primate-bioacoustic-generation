@@ -13,7 +13,7 @@ delimiter: ";"
 
 out_dir: data/clips_mixit
 out_raw: data/clips_raw
-save_raw: true
+save_raw: false
 
 # Pretrained MixITSeparator settings (taiprimates.separation, native 22,050 Hz)
 model_name: tai-primates-m8
