@@ -1,0 +1,48 @@
+# @package _global_
+# Audio-Stream Full Fine-Tuning TangoFlux config (v4 — Full Fine-Tuning with frozen text stream).
+# Inherits hybrid class conditioning and stability settings from configs/tangoflux/tangoflux_lora.yaml,
+# disables PEFT LoRA, and unfreezes all audio-stream weights inside `FluxTransformer2DModel`
+# (~402.3M transformer + 1.58M fc/class_adapter = 403.9M / 77.9% trainable) while keeping
+# text-stream projections (`add_*`, `ff_context`, `norm1_context`, `context_embedder`) frozen
+# to prevent conditioning collapse.
+#
+# Memory & disk safeguards (24 GB+ CUDA GPUs):
+#   - bf16 autocast + gradient_checkpointing=true + batch_size=4 x grad_accum_steps=8 (eff=32)
+#   - ema_offload_cpu=true keeps fp32 EMA shadow + swap backups in host RAM (0 extra VRAM)
+#   - ckpt_dtype=bf16 & save_optimizer_in_best=false keep best/snapshot ckpts ~1.6 GB each
+#
+# Usage:
+#   uv run python src/tangoflux/trainer.py --config-name tangoflux_full_finetune
+#
+# Generation:
+#   uv run python src/tangoflux/generation.py --config-name tangoflux_full_finetune \
+#       generation.species=Diana generation.calltype=Alarm
+
+defaults:
+  - tangoflux_lora
+  - _self_
+
+model:
+  full_finetune: true
+  freeze_text_stream: true        # anchor text-stream (114.4M) while adapting all audio-stream weights (402.3M)
+  lora_r: 0
+  gradient_checkpointing: true
+
+train:
+  ckpt: out/tangoflux_hybrid_fullft/tangoflux_hybrid_fullft.pt
+  ckpt_dir: out/tangoflux_hybrid_fullft/checkpoints
+  epochs: 50                      # full FT converges faster; monitor val_loss carefully for overfitting
+  batch_size: 4
+  grad_accum_steps: 8             # effective batch size = 32 with comfortable 24 GB VRAM headroom
+  lr: 1e-5                        # gentle backbone LR to avoid catastrophic forgetting
+  class_adapter_lr_mult: 25.0     # keeps class_adapter at 2.5e-4 effective LR
+  weight_decay: 0.05              # stronger regularization for 404M trainable params on ~2k clips
+  ema_offload_cpu: true
+  ckpt_dtype: bf16
+  save_optimizer_in_best: false   # optimizer state written only to *_last.pt
+  save_every: 25
+
+wandb:
+  run_name: tangoflux-full-finetune
+  preview_dir: out/tangoflux_hybrid_fullft/previews/${wandb.run_name}
+  sample_every: 10

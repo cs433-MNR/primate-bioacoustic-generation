@@ -123,6 +123,66 @@ class TimestepEmbedder(nn.Module):
         return self.mlp(emb)
 
 
+class DurationEmbedder(nn.Module):
+    """Embed clip duration in seconds into a dense conditioning vector.
+
+    Applies sinusoidal encoding to `log1p(duration_sec)` followed by a zero-initialized
+    2-layer SiLU MLP so enabling duration conditioning starts smoothly without disrupting
+    early flow-matching dynamics.
+
+    Args:
+        dim (int): Output embedding dimension (`d_model`).
+        freq_dim (int, optional): Number of sinusoidal sin/cos features (even). Defaults to 64.
+    """
+
+    def __init__(self, dim: int, freq_dim: int = 64):
+        super().__init__()
+        self.freq_dim = freq_dim
+        self.mlp = nn.Sequential(
+            nn.Linear(freq_dim, dim),
+            nn.SiLU(),
+            nn.Linear(dim, dim),
+        )
+        nn.init.zeros_(self.mlp[2].weight)
+        nn.init.zeros_(self.mlp[2].bias)
+
+    def forward(self, duration_sec: torch.Tensor) -> torch.Tensor:
+        """Encode a batch of clip durations `(B,)` in seconds -> `(B, dim)`."""
+        dur = duration_sec.float().clamp(min=0.0)
+        log_dur = torch.log1p(dur)
+        half = self.freq_dim // 2
+        freqs = torch.exp(-math.log(10000.0) * torch.arange(half, device=dur.device) / half)
+        args = (log_dur[:, None] * 100.0) * freqs[None, :]
+        emb = torch.cat([args.sin(), args.cos()], dim=-1).to(dtype=self.mlp[0].weight.dtype)
+        return self.mlp(emb)
+
+
+class REPAProjector(nn.Module):
+    """Training-only MLP projecting DiT hidden states into a frozen bioacoustic encoder space.
+
+    Used with Representation Alignment (REPA) loss during training and discarded at inference
+    so `SmallAudioDiT` keeps zero extra inference overhead.
+
+    Args:
+        in_dim (int): DiT hidden width (`d_model`).
+        out_dim (int): Frozen teacher embedding width (e.g., 768 for AVEX / AVES).
+        hidden_dim (int | None, optional): Intermediate MLP width. Defaults to `max(in_dim * 2, out_dim)`.
+    """
+
+    def __init__(self, in_dim: int, out_dim: int, hidden_dim: Optional[int] = None):
+        super().__init__()
+        h = int(hidden_dim) if hidden_dim is not None else max(int(in_dim) * 2, int(out_dim))
+        self.net = nn.Sequential(
+            nn.Linear(in_dim, h),
+            nn.SiLU(),
+            nn.Linear(h, out_dim),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Project `(..., in_dim)` DiT hidden features to `(..., out_dim)`."""
+        return self.net(x)
+
+
 class DiTBlock(nn.Module):
     """Single Diffusion Transformer block with 1D RoPE, SwiGLU, and adaLN-Zero.
 
@@ -193,6 +253,14 @@ class SmallAudioDiT(nn.Module):
             Defaults to 6.
         n_calls (int, optional): Number of call-type classes (`n_calls` = null CFG token).
             Defaults to 5.
+        dropout (float, optional): Attention and MLP dropout probability. Defaults to 0.0.
+        use_duration_cond (bool, optional): If `True`, adds a zero-initialized
+            `DurationEmbedder` on clip duration in seconds. Defaults to `False`.
+        use_joint_cond_mlp (bool, optional): If `True`, combines species and call-type
+            embeddings via a 2-layer SiLU MLP on `[sp_emb; ct_emb]` (`2D -> D -> D`)
+            instead of additive `sp_emb + ct_emb`, enabling nonlinear `(species, calltype)`
+            interactions without species-level `Alarm` bias leaking into rare call types.
+            Defaults to `False`.
     """
 
     def __init__(
@@ -204,16 +272,28 @@ class SmallAudioDiT(nn.Module):
         n_species=6,
         n_calls=5,
         dropout=0.0,
+        use_duration_cond=False,
+        use_joint_cond_mlp=False,
     ):
         super().__init__()
         self.n_species = n_species
         self.n_calls = n_calls
+        self.use_duration_cond = bool(use_duration_cond)
+        self.use_joint_cond_mlp = bool(use_joint_cond_mlp)
         self.in_proj = nn.Linear(d_lat, d_model, bias=True)
         self.t_emb = TimestepEmbedder(d_model)
         self.sp_emb = nn.Embedding(n_species + 1, d_model)
         self.ct_emb = nn.Embedding(n_calls + 1, d_model)
         nn.init.normal_(self.sp_emb.weight, std=0.02)
         nn.init.normal_(self.ct_emb.weight, std=0.02)
+        if self.use_joint_cond_mlp:
+            self.cond_mlp = nn.Sequential(
+                nn.Linear(2 * d_model, d_model),
+                nn.SiLU(),
+                nn.Linear(d_model, d_model),
+            )
+        if self.use_duration_cond:
+            self.dur_emb = DurationEmbedder(d_model)
         self.blocks = nn.ModuleList(
             [DiTBlock(d_model, n_heads, dropout=dropout) for _ in range(n_layers)]
         )
@@ -244,17 +324,38 @@ class SmallAudioDiT(nn.Module):
             return torch.where(is_null, weights[n_classes].unsqueeze(0), vec)
         return emb(label)
 
-    def forward(self, x_t, t, species, calltype, pad_mask=None, return_hidden_layer : Optional[None] = None):
+    def forward(
+        self,
+        x_t,
+        t,
+        species,
+        calltype,
+        pad_mask=None,
+        duration: Optional[torch.Tensor] = None,
+        return_hidden_layer: Optional[int] = None,
+    ):
         """Predict velocity `v_pred` of shape `(B, T_lat, d_lat)` from noisy latent `x_t`.
 
         Accepts either hard integer indices `(B,)` or soft probability distributions
-        `(B, n_classes)` for `species` and `calltype`. When `return_hidden_layer` is an
-        integer `0 <= k < n_layers`, returns `(v_pred, h_k)` for intermediate-feature
-        alignment losses (e.g., AVEX REPA).
+        `(B, n_classes)` for `species` and `calltype`. When `self.use_duration_cond` is
+        `True`, adds a learned embedding of clip `duration` (in seconds, shape `(B,)`) to
+        the global conditioning vector. When `return_hidden_layer` is an integer
+        `0 <= k < n_layers`, returns `(v_pred, h_k)` for intermediate-feature alignment
+        losses (e.g., AVEX / AVES REPA).
         """
         sp_vec = self._embed_class(self.sp_emb, species, self.n_species)
         ct_vec = self._embed_class(self.ct_emb, calltype, self.n_calls)
-        cond = self.t_emb(t) + sp_vec + ct_vec
+        if self.use_joint_cond_mlp:
+            class_cond = self.cond_mlp(torch.cat([sp_vec, ct_vec], dim=-1))
+        else:
+            class_cond = sp_vec + ct_vec
+        cond = self.t_emb(t) + class_cond
+        if self.use_duration_cond:
+            if duration is None:
+                raise ValueError(
+                    "`duration` (seconds, shape (B,)) must be provided when `use_duration_cond=True`."
+                )
+            cond = cond + self.dur_emb(duration)
         h = self.in_proj(x_t)
         hidden_out = None
         for idx, block in enumerate(self.blocks):
@@ -281,6 +382,209 @@ class SmallAudioDiT(nn.Module):
         return counts
 
 
+def augment_latent_batch(
+    x1: torch.Tensor,
+    species: torch.Tensor,
+    calltype: torch.Tensor,
+    pad_mask: torch.Tensor,
+    *,
+    duration: Optional[torch.Tensor] = None,
+    repa_target: Optional[torch.Tensor] = None,
+    codec_sr: int = 44100,
+    codec_stride: int = 2048,
+    max_shift_frames: int = 0,
+    jitter_std: float = 0.0,
+    mixup_prob: float = 0.0,
+    mixup_min_w: float = 0.8,
+) -> tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor], Optional[torch.Tensor]]:
+    """Apply train-only on-the-fly latent-space augmentations while keeping masks,
+    durations, and REPA teacher targets strictly aligned.
+
+    Supports three composable augmentations (all disabled when their strength is 0):
+    1. **Random temporal shift / trim (`max_shift_frames > 0`)**: crops up to
+       `min(max_shift_frames, L // 10)` frames from the start/end of clips with `L >= 12`
+       valid frames, left-aligns the cropped sequence, updates `pad_mask` and `duration`,
+       and slices 3D frame-level `repa_target` with the exact same indices.
+    2. **Same-class latent Mixup (`mixup_prob > 0`)**: blends clips sharing the same
+       `(species, calltype)` within the batch using `w in [mixup_min_w, 1.0]` over their
+       overlapping valid frames (and blends `repa_target` with the same `w`).
+    3. **Clean-latent Gaussian jitter (`jitter_std > 0`)**: adds `N(0, jitter_std^2)` noise
+       to valid frames only (approximating VAE posterior re-sampling on cached latents).
+
+    Returns:
+        tuple: `(x1_aug, pad_mask_aug, duration_aug, repa_target_aug)`.
+    """
+    x_out = x1.clone()
+    mask_out = pad_mask.clone()
+    dur_out = duration.clone() if duration is not None else None
+    repa_out = repa_target.clone() if repa_target is not None else None
+
+    B, T = x_out.shape[0], x_out.shape[1]
+    device = x_out.device
+    frame_sec = float(codec_stride) / float(codec_sr)
+
+    # 1. Random temporal trim / shift (left-aligned)
+    if max_shift_frames > 0:
+        lengths = mask_out.sum(dim=1).tolist()
+        for i, L in enumerate(lengths):
+            L_int = int(L)
+            if L_int < 12:
+                continue
+            k = min(int(max_shift_frames), L_int // 10)
+            if k <= 0:
+                continue
+            left = int(torch.randint(0, k + 1, (1,), device=device).item())
+            right = int(torch.randint(0, k + 1, (1,), device=device).item())
+            min_len = max(8, int(round(0.8 * L_int)))
+            if L_int - left - right < min_len:
+                right = max(0, L_int - left - min_len)
+            new_len = L_int - left - right
+            if left == 0 and new_len == L_int:
+                continue
+            sl = x_out[i, left : left + new_len].clone()
+            x_out[i].zero_()
+            x_out[i, :new_len] = sl
+            mask_out[i].fill_(False)
+            mask_out[i, :new_len] = True
+            if dur_out is not None:
+                dur_out[i] = float(new_len) * frame_sec
+            if repa_out is not None and repa_out.ndim == 3:
+                r_sl = repa_out[i, left : left + new_len].clone()
+                repa_out[i].zero_()
+                repa_out[i, :new_len] = r_sl
+
+    # 2. Gentle same-class latent Mixup (hard class IDs only)
+    if mixup_prob > 0.0 and not species.is_floating_point() and not calltype.is_floating_point():
+        w_min = max(0.5, min(0.99, float(mixup_min_w)))
+        sp_list = species.tolist()
+        ct_list = calltype.tolist()
+        by_pair: dict[tuple[int, int], list[int]] = {}
+        for i, pair in enumerate(zip(sp_list, ct_list)):
+            by_pair.setdefault(pair, []).append(i)
+
+        x_src = x_out.clone()
+        mask_src = mask_out.clone()
+        repa_src = repa_out.clone() if repa_out is not None else None
+        lengths_src = mask_src.sum(dim=1).tolist()
+
+        for i in range(B):
+            peers = by_pair[(sp_list[i], ct_list[i])]
+            if len(peers) < 2:
+                continue
+            if float(torch.rand(1, device=device).item()) >= mixup_prob:
+                continue
+            # Pick a distinct partner from the same (species, calltype)
+            j = peers[int(torch.randint(0, len(peers), (1,), device=device).item())]
+            if j == i:
+                j = peers[(peers.index(i) + 1) % len(peers)]
+            L_ov = min(int(lengths_src[i]), int(lengths_src[j]))
+            if L_ov < 4:
+                continue
+            # Draw w uniformly in [w_min, 1.0] so dominant clip stays close to the VAE manifold
+            w = w_min + (1.0 - w_min) * float(torch.rand(1, device=device).item())
+            x_out[i].zero_()
+            x_out[i, :L_ov] = w * x_src[i, :L_ov] + (1.0 - w) * x_src[j, :L_ov]
+            mask_out[i].fill_(False)
+            mask_out[i, :L_ov] = True
+            if dur_out is not None:
+                dur_out[i] = float(L_ov) * frame_sec
+            if repa_out is not None and repa_src is not None:
+                if repa_out.ndim == 3:
+                    repa_out[i].zero_()
+                    repa_out[i, :L_ov] = w * repa_src[i, :L_ov] + (1.0 - w) * repa_src[j, :L_ov]
+                else:
+                    repa_out[i] = w * repa_src[i] + (1.0 - w) * repa_src[j]
+
+    # 3. Small clean-latent Gaussian jitter on valid frames only
+    if jitter_std > 0.0:
+        noise = torch.randn_like(x_out) * float(jitter_std)
+        x_out = x_out + noise * mask_out.unsqueeze(-1).to(dtype=x_out.dtype)
+
+    return x_out, mask_out, dur_out, repa_out
+
+
+def repa_alignment_loss(
+    hidden: torch.Tensor,
+    target_emb: torch.Tensor,
+    pad_mask: torch.Tensor,
+    projector: nn.Module,
+    *,
+    t: Optional[torch.Tensor] = None,
+    t_min: float = 0.0,
+    t_weighting: str = "linear",
+    valid_sample_mask: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """Compute Representation Alignment (REPA) negative cosine similarity loss.
+
+    Aligns intermediate `SmallAudioDiT` hidden states `(B, T, D)` (projected via
+    `projector`) with frozen bioacoustic teacher embeddings in either:
+    - **Frame mode**: `target_emb` has shape `(B, T, D_teacher)` (frame-by-frame alignment
+      masked by `pad_mask`), or
+    - **Clip mode**: `target_emb` has shape `(B, D_teacher)` (masked mean-pooled `hidden`
+      aligned to clip-level teacher embeddings).
+
+    Args:
+        hidden (torch.Tensor): Intermediate DiT hidden states, shape `(B, T, D)`.
+        target_emb (torch.Tensor): Frozen teacher features, `(B, T, D_t)` or `(B, D_t)`.
+        pad_mask (torch.Tensor): Boolean mask of valid latent frames, shape `(B, T)`.
+        projector (nn.Module): Trainable `REPAProjector` mapping `D -> D_t`.
+        t (torch.Tensor | None, optional): Flow timesteps `(B,)` in `[0, 1]` for gating/weighting.
+        t_min (float, optional): Minimum timestep required to apply REPA (`0.0` disables gating).
+            Defaults to `0.0`.
+        t_weighting (str, optional): Per-sample timestep weight (`"linear"` multiplies by `t`,
+            `"none"` uses uniform weight `1.0`). Defaults to `"linear"`.
+        valid_sample_mask (torch.Tensor | None, optional): Optional boolean mask `(B,)`
+            indicating which batch items should receive REPA supervision (e.g., excluding
+            fully unconditional CFG-dropped samples).
+
+    Returns:
+        torch.Tensor: Scalar REPA alignment loss (in `[-1, 1]`, lower is better).
+
+    References:
+        - S. Yu et al., "Representation Alignment for Generation: Training Diffusion
+          Transformers Is Easier Than You Think," ICLR 2025. https://arxiv.org/abs/2410.06940
+    """
+    if t_weighting not in ("none", "linear"):
+        raise ValueError(f"Unsupported repa t_weighting={t_weighting!r}. Expected 'linear' or 'none'.")
+
+    B = hidden.shape[0]
+    device = hidden.device
+    sample_w = torch.ones(B, device=device, dtype=hidden.dtype)
+    if t is not None:
+        if t_min > 0.0:
+            sample_w = sample_w * (t >= t_min).to(dtype=hidden.dtype)
+        if t_weighting == "linear":
+            sample_w = sample_w * t.to(dtype=hidden.dtype)
+    if valid_sample_mask is not None:
+        sample_w = sample_w * valid_sample_mask.to(device=device, dtype=hidden.dtype)
+
+    if target_emb.ndim == 3:
+        # Frame-level REPA: (B, T, D) -> (B, T, D_teacher)
+        T = hidden.shape[1]
+        tgt = target_emb[:, :T].to(device=device, dtype=hidden.dtype)
+        proj = projector(hidden)
+        cos = F.cosine_similarity(proj, tgt, dim=-1, eps=1e-8)  # (B, T)
+        frame_mask = pad_mask[:, :T].to(dtype=hidden.dtype)
+        # Per-sample mean over valid frames, then weighted mean across active samples
+        per_sample_loss = -((cos * frame_mask).sum(dim=1) / frame_mask.sum(dim=1).clamp(min=1.0))
+    elif target_emb.ndim == 2:
+        # Clip-level REPA: masked mean-pool (B, T, D) -> (B, D) -> (B, D_teacher)
+        frame_mask = pad_mask.unsqueeze(-1).to(dtype=hidden.dtype)
+        pooled = (hidden * frame_mask).sum(dim=1) / frame_mask.sum(dim=1).clamp(min=1.0)
+        proj = projector(pooled)
+        tgt = target_emb.to(device=device, dtype=hidden.dtype)
+        per_sample_loss = -F.cosine_similarity(proj, tgt, dim=-1, eps=1e-8)
+    else:
+        raise ValueError(
+            f"Expected `target_emb` of shape (B, T, D_t) or (B, D_t), got {tuple(target_emb.shape)}."
+        )
+
+    denom = sample_w.sum()
+    if denom.item() <= 1e-8:
+        return (per_sample_loss * 0.0).sum()
+    return (per_sample_loss * sample_w).sum() / denom
+
+
 def flow_matching_loss(
     model,
     x1,
@@ -290,8 +594,18 @@ def flow_matching_loss(
     cfg_drop=0.15,
     generator=None,
     t_sampling="mixed",
+    duration=None,
+    repa_target=None,
+    repa_projector=None,
+    repa_layer=None,
+    repa_lambda=0.5,
+    repa_t_min=0.0,
+    repa_t_weighting="linear",
+    repa_skip_uncond=True,
+    return_components=False,
 ):
-    """Compute Optimal-Transport Conditional Flow Matching (OT-CFM) masked MSE loss.
+    """Compute Optimal-Transport Conditional Flow Matching (OT-CFM) masked MSE loss,
+    optionally combined with Representation Alignment (REPA) loss.
 
     Uses independent CFG dropout for `species` and `calltype` and configurable timestep
     sampling (`"mixed"` = 50% Uniform + 50% Logit-Normal, `"uniform"`, or `"logit_normal"`).
@@ -308,9 +622,26 @@ def flow_matching_loss(
             deterministic validation loss evaluation. Defaults to None.
         t_sampling (str, optional): Timestep distribution (`"mixed"`, `"uniform"`, or
             `"logit_normal"`). Defaults to `"mixed"`.
+        duration (torch.Tensor | None, optional): Unpadded clip durations in seconds `(B,)`
+            for models with `use_duration_cond=True`. Ignored otherwise.
+        repa_target (torch.Tensor | None, optional): Frozen bioacoustic teacher features
+            `(B, T_lat, D_t)` or `(B, D_t)`. When `None`, computes pure OT-CFM loss.
+        repa_projector (nn.Module | None, optional): Trainable `REPAProjector` (required
+            when `repa_target` is provided).
+        repa_layer (int | None, optional): 0-based `DiTBlock` index to align. Defaults to
+            `len(model.blocks) // 2 - 1` (middle block) when `repa_target` is provided.
+        repa_lambda (float, optional): Weight multiplying the REPA alignment loss. Defaults to 0.5.
+        repa_t_min (float, optional): Minimum flow timestep `t` for applying REPA. Defaults to 0.0.
+        repa_t_weighting (str, optional): Per-sample timestep weight (`"linear"` or `"none"`).
+            Defaults to `"linear"`.
+        repa_skip_uncond (bool, optional): Exclude samples where both `species` and `calltype`
+            were dropped by CFG from REPA alignment. Defaults to `True`.
+        return_components (bool, optional): If `True`, returns `(total_loss, {"fm": ..., "repa": ...})`.
+            Defaults to `False`.
 
     Returns:
-        torch.Tensor: Scalar masked MSE loss.
+        torch.Tensor | tuple[torch.Tensor, dict[str, torch.Tensor]]: Scalar total loss, or
+            `(total_loss, components)` when `return_components=True`.
 
     References:
         Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel, and M. Le, “Flow Matching for Generative Modeling,” Feb. 08, 2023, arXiv: arXiv:2210.02747. doi: 10.48550/arXiv.2210.02747.
@@ -330,9 +661,11 @@ def flow_matching_loss(
             ct = torch.where(drop_ct[:, None], torch.zeros_like(calltype), calltype)
         else:
             ct = torch.where(drop_ct, model.n_calls, calltype)
+        both_dropped = drop_sp & drop_ct
     else:
         sp = species
         ct = calltype
+        both_dropped = torch.zeros(B, device=device, dtype=torch.bool)
 
     if t_sampling == "uniform":
         t = torch.rand(B, device=device, generator=generator)
@@ -352,11 +685,47 @@ def flow_matching_loss(
     t_view = t[:, None, None]
     x_t = (1.0 - t_view) * x0 + t_view * x1
     v_target = x1 - x0
-    v_pred = model(x_t, t, sp, ct, pad_mask=pad_mask)
+
+    use_repa = repa_target is not None and float(repa_lambda) > 0.0
+    if use_repa:
+        if repa_projector is None:
+            raise ValueError("`repa_projector` must be provided when `repa_target` is set.")
+        layer_idx = (
+            int(repa_layer)
+            if repa_layer is not None
+            else max(0, len(model.blocks) // 2 - 1)
+        )
+        v_pred, hidden = model(
+            x_t, t, sp, ct, pad_mask=pad_mask, duration=duration, return_hidden_layer=layer_idx
+        )
+    else:
+        v_pred = model(x_t, t, sp, ct, pad_mask=pad_mask, duration=duration)
+        hidden = None
 
     sq_err = (v_pred - v_target).pow(2)
     mask = pad_mask.unsqueeze(-1).float()
-    return (sq_err * mask).sum() / (mask.sum() * x1.shape[-1]).clamp(min=1.0)
+    loss_fm = (sq_err * mask).sum() / (mask.sum() * x1.shape[-1]).clamp(min=1.0)
+
+    if use_repa:
+        valid_mask = (~both_dropped) if repa_skip_uncond else None
+        loss_repa = repa_alignment_loss(
+            hidden,
+            repa_target,
+            pad_mask,
+            repa_projector,
+            t=t,
+            t_min=repa_t_min,
+            t_weighting=repa_t_weighting,
+            valid_sample_mask=valid_mask,
+        )
+        total_loss = loss_fm + float(repa_lambda) * loss_repa
+    else:
+        loss_repa = torch.zeros((), device=device, dtype=loss_fm.dtype)
+        total_loss = loss_fm
+
+    if return_components:
+        return total_loss, {"fm": loss_fm.detach(), "repa": loss_repa.detach()}
+    return total_loss
 
 
 @torch.no_grad()
@@ -373,11 +742,15 @@ def sample_ode(
     seed=None,
     device="cuda",
     solver="midpoint",
+    duration=None,
+    cfg_interval=(0.0, 1.0),
 ):
     """Generate or edit normalized codec latents by ODE integration with decomposed CFG.
 
     Supports both from-scratch synthesis (`x_source=None`, `t: 0 -> 1`) and SDEdit-style
-    editing (`x_source` provided, `t: (1 - strength) -> 1`).
+    editing (`x_source` provided, `t: (1 - strength) -> 1`), as well as **Interval CFG**
+    (applying CFG only for `t in [cfg_interval[0], cfg_interval[1]]` to preserve sample
+    diversity at early/late timesteps).
 
     Args:
         model (SmallAudioDiT): Trained (EMA) model in eval mode.
@@ -393,6 +766,13 @@ def sample_ode(
         device (str, optional): Torch device. Defaults to `"cuda"`.
         solver (str, optional): ODE solver (`"midpoint"`, `"heun"`, or `"euler"`).
             Defaults to `"midpoint"`.
+        duration (torch.Tensor | float | None, optional): Target clip duration in seconds
+            (scalar float or `(B,)` tensor) for models with `use_duration_cond=True`. Kept
+            fixed across conditional and unconditional CFG branches so guidance preserves length.
+        cfg_interval (tuple[float, float], optional): `(t_lo, t_hi)` timestep window in `[0, 1]`
+            where CFG is active. Outside this window, standard conditional velocity (`cfg=1.0`)
+            is used, improving sample diversity (`recall`, `gen_div`) and saving NFE.
+            Defaults to `(0.0, 1.0)` (CFG active at every step).
 
     Returns:
         torch.Tensor: Generated normalized latents of shape `shape`.
@@ -401,6 +781,9 @@ def sample_ode(
         raise ValueError(f"steps must be >= 1, got {steps}.")
     if solver not in ("euler", "midpoint", "heun"):
         raise ValueError(f"Unsupported solver={solver!r}. Expected 'midpoint', 'heun', or 'euler'.")
+    cfg_lo, cfg_hi = float(cfg_interval[0]), float(cfg_interval[1])
+    if not (0.0 <= cfg_lo <= cfg_hi <= 1.0):
+        raise ValueError(f"cfg_interval must satisfy 0.0 <= lo <= hi <= 1.0, got {cfg_interval!r}.")
 
     gen = torch.Generator(device=device)
     if seed is not None:
@@ -419,13 +802,27 @@ def sample_ode(
     null_sp = torch.full((B,), model.n_species, dtype=torch.long, device=device)
     null_ct = torch.full((B,), model.n_calls, dtype=torch.long, device=device)
 
+    dur_vec = None
+    if duration is not None:
+        if isinstance(duration, torch.Tensor):
+            dur_vec = duration.to(device=device, dtype=torch.float32)
+            if dur_vec.ndim == 0:
+                dur_vec = dur_vec.expand(B)
+        else:
+            dur_vec = torch.full((B,), float(duration), device=device, dtype=torch.float32)
+
     def _guided_v(x_cur: torch.Tensor, t_scalar: float) -> torch.Tensor:
         t_vec = torch.full((B,), t_scalar, device=device, dtype=x_cur.dtype)
-        v_uncond = model(x_cur, t_vec, null_sp, null_ct)
-        v_both = model(x_cur, t_vec, species, calltype)
+        # Interval CFG: outside [cfg_lo, cfg_hi] (or when cfg_species==cfg_call==1.0), use plain conditional velocity
+        if t_scalar < cfg_lo or t_scalar > cfg_hi or (
+            abs(cfg_species - 1.0) < 1e-6 and abs(cfg_call - 1.0) < 1e-6
+        ):
+            return model(x_cur, t_vec, species, calltype, duration=dur_vec)
+        v_uncond = model(x_cur, t_vec, null_sp, null_ct, duration=dur_vec)
+        v_both = model(x_cur, t_vec, species, calltype, duration=dur_vec)
         if abs(cfg_species - cfg_call) < 1e-6:
             return v_uncond + cfg_species * (v_both - v_uncond)
-        v_sp = model(x_cur, t_vec, species, null_ct)
+        v_sp = model(x_cur, t_vec, species, null_ct, duration=dur_vec)
         return v_uncond + cfg_species * (v_sp - v_uncond) + cfg_call * (v_both - v_sp)
 
     for i in range(steps):

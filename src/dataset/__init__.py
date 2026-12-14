@@ -1,9 +1,16 @@
 """Shared dataset preparation, splitting, encoding, and latent loading utilities."""
 
 from .encode import encode_dataset
+from .encode_repa import encode_repa_embeddings
 from .extract_denoise import estimate_noise_and_denoise, extract_and_denoise_dataset
 from .extract_mixit import extract_and_separate_dataset
-from .latent_dataset import CachedLatentDataset, make_balanced_loader, make_eval_loader
+from .latent_dataset import (
+    CachedLatentDataset,
+    LengthBucketBatchSampler,
+    make_balanced_loader,
+    make_eval_loader,
+    make_trim_pad_collate,
+)
 from .split import (
     EXCLUDED_SPLIT,
     ID_TO_SPLIT,
@@ -34,7 +41,10 @@ __all__ = [
     "extract_and_denoise_dataset",
     "extract_and_separate_dataset",
     "encode_dataset",
+    "encode_repa_embeddings",
     "CachedLatentDataset",
+    "LengthBucketBatchSampler",
+    "make_trim_pad_collate",
     "make_balanced_loader",
     "make_eval_loader",
 ]

@@ -1,11 +1,13 @@
 """PyTorch Dataset and DataLoaders for precomputed codec latents."""
 
 from collections import Counter
+import math
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 import torch
-from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
+from torch.utils.data import DataLoader, Dataset, Sampler, WeightedRandomSampler
+from torch.utils.data._utils.collate import default_collate
 
 from utils.types import PathLike
 
@@ -35,6 +37,11 @@ class CachedLatentDataset(Dataset):
         return_duration (bool, optional): If `True`, `__getitem__` yields a 5-tuple
             `(latent, species, calltype, mask, duration_sec)` instead of a 4-tuple.
             Defaults to `False`.
+        repa_cache (PathLike | None, optional): Optional path to a `.pt` bioacoustic teacher
+            embedding cache built by `src/dataset/encode_repa.py`. When provided, validates
+            1-to-1 `clip_ids` alignment with `cache_path` and appends the clip's teacher
+            embedding `(max_frames, D_repa)` or `(D_repa,)` as the final item returned by
+            `__getitem__`. Defaults to `None`.
 
     Attributes:
         codec_name (str): Name of the codec used to create the cache.
@@ -64,6 +71,7 @@ class CachedLatentDataset(Dataset):
         min_pair_count: int = 0,
         normalize: bool = True,
         return_duration: bool = False,
+        repa_cache: Optional[PathLike] = None,
     ):
         if split is not None and split not in SPLIT_TO_ID:
             raise ValueError(
@@ -97,6 +105,34 @@ class CachedLatentDataset(Dataset):
         else:
             durations = masks.sum(dim=1).float() * float(self.codec_stride) / float(self.codec_sr)
 
+        repa_embeddings: Optional[torch.Tensor] = None
+        self.repa_dim: Optional[int] = None
+        self.repa_mode: Optional[str] = None
+        self.repa_encoder: Optional[str] = None
+        if repa_cache is not None:
+            repa_data = torch.load(Path(repa_cache), map_location="cpu", weights_only=True)
+            repa_emb = repa_data["embeddings"]
+            if len(repa_emb) != len(latents):
+                raise ValueError(
+                    f"REPA cache {repa_cache} has {len(repa_emb)} clips, "
+                    f"but latent cache {cache_path} has {len(latents)} clips."
+                )
+            lat_ids = data.get("clip_ids", None)
+            repa_ids = repa_data.get("clip_ids", None)
+            if lat_ids is not None and repa_ids is not None and list(lat_ids) != list(repa_ids):
+                raise ValueError(
+                    f"REPA cache {repa_cache} clip_ids do not match latent cache {cache_path}. "
+                    "Re-run `src/dataset/encode_repa.py --latent_cache ...`."
+                )
+            if repa_emb.ndim == 3 and repa_emb.shape[1] != self.max_frames:
+                raise ValueError(
+                    f"Frame-level REPA cache has T={repa_emb.shape[1]}, expected max_frames={self.max_frames}."
+                )
+            repa_embeddings = repa_emb
+            self.repa_dim = int(repa_data.get("embed_dim", repa_emb.shape[-1]))
+            self.repa_mode = str(repa_data.get("mode", "frame" if repa_emb.ndim == 3 else "clip"))
+            self.repa_encoder = str(repa_data.get("encoder", "unknown"))
+
         keep = torch.ones(len(latents), dtype=torch.bool) # will act as a mask on the latents (N,)
 
         self.excluded_pairs: list[tuple[int, int]] = []
@@ -121,20 +157,23 @@ class CachedLatentDataset(Dataset):
         self.calltypes = calltypes[keep]
         self.durations = durations[keep]
         self.splits = splits[keep] if splits is not None else None
+        self.repa_embeddings = repa_embeddings[keep] if repa_embeddings is not None else None
 
     def __len__(self) -> int:
         return len(self.latents)
 
     def __getitem__(self, index: int):
+        items = [
+            self.latents[index],
+            self.species[index],
+            self.calltypes[index],
+            self.masks[index],
+        ]
         if self.return_duration:
-            return (
-                self.latents[index],
-                self.species[index],
-                self.calltypes[index],
-                self.masks[index],
-                self.durations[index],
-            )
-        return self.latents[index], self.species[index], self.calltypes[index], self.masks[index]
+            items.append(self.durations[index])
+        if self.repa_embeddings is not None:
+            items.append(self.repa_embeddings[index])
+        return tuple(items)
 
     def median_frames_for_pair(self, species_id: int, calltype_id: int) -> int:
         """Return the median valid latent frame count for `(species_id, calltype_id)` in this dataset."""
@@ -155,6 +194,107 @@ class CachedLatentDataset(Dataset):
         return max(0.05, min(max_sec, med))
 
 
+class LengthBucketBatchSampler(Sampler[list[int]]):
+    """Class-balanced megabatch length-bucketing batch sampler.
+
+    Each epoch:
+    1. Draws `num_samples` indices using tempered class-balanced weights (`torch.multinomial`
+       with replacement), preserving exact `(species, calltype)` sampling probabilities.
+    2. Groups indices into megabatches of `batch_size * pool_mult`, sorts each megabatch by
+       valid latent length (with mild random jitter to vary batch pairings across epochs),
+       and slices into mini-batches of `batch_size`.
+    3. Randomly shuffles the order of mini-batches so short and long batches are interleaved.
+
+    Paired with `make_trim_pad_collate`, this eliminates 60–80% of wasted attention compute
+    on padded frames (e.g., 1–3s calls inside a 10s Oobleck cache).
+    """
+
+    def __init__(
+        self,
+        lengths: torch.Tensor,
+        weights: list[float],
+        batch_size: int,
+        num_samples: int,
+        pool_mult: int = 8,
+        length_jitter: float = 0.05,
+        drop_last: bool = False,
+    ):
+        if batch_size < 1:
+            raise ValueError(f"`batch_size` must be >= 1, got {batch_size}.")
+        if pool_mult < 1:
+            raise ValueError(f"`pool_mult` must be >= 1, got {pool_mult}.")
+        self.lengths = lengths.detach().cpu().float()
+        self.weights = torch.as_tensor(weights, dtype=torch.double)
+        self.batch_size = int(batch_size)
+        self.num_samples = int(num_samples)
+        self.pool_mult = int(pool_mult)
+        self.length_jitter = float(length_jitter)
+        self.drop_last = bool(drop_last)
+
+    def __len__(self) -> int:
+        if self.drop_last:
+            return self.num_samples // self.batch_size
+        return math.ceil(self.num_samples / self.batch_size)
+
+    def __iter__(self) -> Iterator[list[int]]:
+        drawn = torch.multinomial(self.weights, self.num_samples, replacement=True)
+        pool_size = self.batch_size * self.pool_mult
+        batches: list[list[int]] = []
+
+        for start in range(0, self.num_samples, pool_size):
+            pool = drawn[start : start + pool_size]
+            pool_lens = self.lengths[pool]
+            if self.length_jitter > 0.0:
+                noise = 1.0 + (torch.rand_like(pool_lens) * 2.0 - 1.0) * self.length_jitter
+                sort_keys = pool_lens * noise
+            else:
+                sort_keys = pool_lens
+            order = torch.argsort(sort_keys)
+            sorted_pool = pool[order].tolist()
+            for b_start in range(0, len(sorted_pool), self.batch_size):
+                batch = sorted_pool[b_start : b_start + self.batch_size]
+                if len(batch) < self.batch_size and self.drop_last:
+                    continue
+                batches.append(batch)
+
+        perm = torch.randperm(len(batches)).tolist()
+        for idx in perm:
+            yield batches[idx]
+
+
+def make_trim_pad_collate(pad_multiple: int = 8):
+    """Build a DataLoader `collate_fn` that trims trailing padding to each batch's max valid length.
+
+    Expects items of shape `(latent, species, calltype, mask, ...)` where `latent` has shape
+    `(T, D_lat)` and `mask` has shape `(T,)`. Any extra 3D temporal tensor (such as frame-level
+    REPA embeddings `(T, D_repa)`) is trimmed along axis 1 to the same `T_trim`.
+
+    Args:
+        pad_multiple (int, optional): Round `T_trim` up to a multiple of this value (clamped to
+            the full sequence length `T`) for GPU/MPS kernel efficiency. Use `1` for exact trim.
+            Defaults to `8`.
+    """
+    mult = max(1, int(pad_multiple))
+
+    def _collate(batch):
+        collated = list(default_collate(batch))
+        latents = collated[0]  # (B, T, D_lat)
+        masks = collated[3]    # (B, T)
+        max_t = int(masks.shape[1])
+        max_valid = max(1, int(masks.sum(dim=1).max().item()))
+        t_trim = min(max_t, math.ceil(max_valid / mult) * mult)
+        if t_trim < max_t:
+            collated[0] = latents[:, :t_trim].contiguous()
+            collated[3] = masks[:, :t_trim].contiguous()
+            for i in range(4, len(collated)):
+                t_extra = collated[i]
+                if isinstance(t_extra, torch.Tensor) and t_extra.ndim == 3 and t_extra.shape[1] == max_t:
+                    collated[i] = t_extra[:, :t_trim].contiguous()
+        return tuple(collated)
+
+    return _collate
+
+
 def make_balanced_loader(
     dataset: CachedLatentDataset,
     batch_size: int,
@@ -163,12 +303,21 @@ def make_balanced_loader(
     min_count: int = 10,
     alpha: float = 0.5,
     exclude_below: int = 0,
+    balance_mode: str = "pair",
+    length_bucketed: bool = False,
+    bucket_pool_mult: int = 8,
+    trim_pad: Optional[bool] = None,
+    pad_multiple: int = 8,
 ) -> DataLoader:
     """Build a training DataLoader with tempered power-law sampling over `(species, calltype)`.
 
-    Each clip from a `(species, calltype)` pair with count `c` receives sampling weight
-    `1 / (max(c, min_count) ** alpha)`, preventing ultra-rare pairs from being oversampled
-    to the point of exact memorization while still boosting mid/tail classes.
+    Supports two balancing modes (`balance_mode`):
+    - `"pair"` *(default, legacy)*: Each clip from a `(species, calltype)` pair with count `c`
+      receives sampling weight `1 / (max(c, min_count) ** alpha)`.
+    - `"hierarchical"`: Balances across `calltype` first (assigning calltype `ct` total mass
+      `N_ct / (max(N_ct, min_count) ** alpha)`), then distributes each calltype's mass across
+      its species proportionally to `c / (max(c, min_count) ** alpha)`. Prevents calltypes that
+      appear in many species (e.g., `Alarm` across 6/10 pairs) from dominating >55% of batches.
 
     - `alpha = 0.0`: natural / instance-balanced sampling (every clip equally likely).
     - `alpha = 0.5`: square-root tempered sampling (default).
@@ -188,6 +337,17 @@ def make_balanced_loader(
         alpha (float, optional): Tempering exponent in `[0.0, 1.0]`. Defaults to `0.5`.
         exclude_below (int, optional): Exclude pairs with fewer than `exclude_below` clips
             in `dataset` by assigning weight `0.0` (`0` keeps all pairs). Defaults to `0`.
+        balance_mode (str, optional): `"pair"` (flat pair weighting) or `"hierarchical"`
+            (calltype-first, then species within calltype). Defaults to `"pair"`.
+        length_bucketed (bool, optional): If `True`, groups class-balanced samples into
+            similar-length batches via `LengthBucketBatchSampler` and trims trailing padding.
+            Defaults to `False` (preserves exact legacy behavior).
+        bucket_pool_mult (int, optional): Megabatch multiplier (`batch_size * bucket_pool_mult`)
+            used for length sorting when `length_bucketed=True`. Defaults to `8`.
+        trim_pad (bool | None, optional): Trim each batch to its max valid frame count.
+            Defaults to `True` when `length_bucketed=True`, `False` otherwise.
+        pad_multiple (int, optional): Multiple to round trimmed sequence lengths up to.
+            Defaults to `8`.
 
     Returns:
         DataLoader: Tempered class-balanced PyTorch DataLoader.
@@ -198,13 +358,61 @@ def make_balanced_loader(
         raise ValueError(f"`alpha` must be >= 0.0, got {alpha}.")
     if exclude_below < 0:
         raise ValueError(f"`exclude_below` must be >= 0, got {exclude_below}.")
+    if balance_mode not in ("pair", "hierarchical"):
+        raise ValueError(f"Unsupported balance_mode={balance_mode!r}. Expected 'pair' or 'hierarchical'.")
 
     pairs = list(zip(dataset.species.tolist(), dataset.calltypes.tolist()))
     counts = Counter(pairs)
-    weights = [0.0 if counts[p] < exclude_below else 1.0 / (max(counts[p], min_count) ** alpha) for p in pairs] # sample weight dataset with cap
+    if balance_mode == "pair":
+        weights = [
+            0.0 if counts[p] < exclude_below else 1.0 / (max(counts[p], min_count) ** alpha)
+            for p in pairs
+        ]
+    else:
+        active_counts = {p: c for p, c in counts.items() if c >= exclude_below}
+        ct_totals: Counter[int] = Counter()
+        for (_sp, ct), c in active_counts.items():
+            ct_totals[ct] += c
+        ct_mass = {
+            ct: float(n_ct) / (max(n_ct, min_count) ** alpha)
+            for ct, n_ct in ct_totals.items()
+        }
+        sp_raw = {
+            p: float(c) / (max(c, min_count) ** alpha)
+            for p, c in active_counts.items()
+        }
+        ct_sp_sum: dict[int, float] = {}
+        for (_sp, ct), raw_w in sp_raw.items():
+            ct_sp_sum[ct] = ct_sp_sum.get(ct, 0.0) + raw_w
+        pair_clip_weight = {
+            p: (ct_mass[p[1]] * (sp_raw[p] / ct_sp_sum[p[1]])) / float(c)
+            for p, c in active_counts.items()
+        }
+        weights = [pair_clip_weight.get(p, 0.0) for p in pairs]
+
     n_active = sum(1 for w in weights if w > 0.0) # check if there is at least one. 
     if n_active == 0:
         raise ValueError(f"All clips were excluded by `exclude_below={exclude_below}`")
+
+    do_trim = bool(length_bucketed) if trim_pad is None else bool(trim_pad)
+    collate_fn = make_trim_pad_collate(pad_multiple=pad_multiple) if do_trim else None
+
+    if length_bucketed:
+        lengths = dataset.masks.sum(dim=1)
+        batch_sampler = LengthBucketBatchSampler(
+            lengths=lengths,
+            weights=weights,
+            batch_size=batch_size,
+            num_samples=n_active,
+            pool_mult=bucket_pool_mult,
+        )
+        return DataLoader(
+            dataset,
+            batch_sampler=batch_sampler,
+            num_workers=num_workers,
+            pin_memory=pin_memory,
+            collate_fn=collate_fn,
+        )
 
     sampler = WeightedRandomSampler(weights, num_samples=n_active, replacement=True)
     return DataLoader(
@@ -213,6 +421,7 @@ def make_balanced_loader(
         sampler=sampler,
         num_workers=num_workers,
         pin_memory=pin_memory,
+        collate_fn=collate_fn,
     )
 
 
@@ -221,6 +430,8 @@ def make_eval_loader(
     batch_size: int,
     num_workers: int = 2,
     pin_memory: bool = True,
+    trim_pad: bool = False,
+    pad_multiple: int = 8,
 ) -> DataLoader:
     """Build a sequential, non-resampled DataLoader for validation or testing.
 
@@ -231,14 +442,18 @@ def make_eval_loader(
         batch_size (int): Batch size.
         num_workers (int, optional): DataLoader worker count. Defaults to 2.
         pin_memory (bool, optional): Pin memory for faster GPU transfer. Defaults to True.
+        trim_pad (bool, optional): If `True`, trims trailing padding per batch. Defaults to `False`.
+        pad_multiple (int, optional): Multiple to round trimmed lengths up to. Defaults to `8`.
 
     Returns:
         DataLoader: Deterministic sequential PyTorch DataLoader.
     """
+    collate_fn = make_trim_pad_collate(pad_multiple=pad_multiple) if trim_pad else None
     return DataLoader(
         dataset,
         batch_size=batch_size,
         shuffle=False,
         num_workers=num_workers,
         pin_memory=pin_memory,
+        collate_fn=collate_fn,
     )

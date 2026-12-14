@@ -1,0 +1,129 @@
+# Hydra configuration for SmallAudioDiT on Log-Mel + Vocos latents (24 kHz mono, 93.75 Hz, d_lat=100)
+#
+# Step 1 (once): Encode log-mel latents:
+#   uv run python src/dataset/encode.py --config-name vocos
+#
+# Step 2 (once): Build aligned frame-level AVEX REPA teacher cache:
+#   uv run python src/dataset/encode_repa.py \
+#       --latent_cache data/latents/latents_vocos.pt --mode frame
+#
+# Step 3: Train SmallAudioDiT on Mel + Vocos:
+#   uv run python src/dit/trainer.py --config-name dit_vocos
+#   # Or without REPA (pure OT-CFM mel baseline):
+#   uv run python src/dit/trainer.py --config-name dit_vocos repa.enabled=false
+#
+# Step 4: Generate:
+#   uv run python src/dit/generation.py --config-name dit_vocos \
+#       generation.species=Diana generation.calltype=Contact generation.n_samples=4
+
+device: auto
+
+data:
+  codec: vocos
+  clips_dir: data/clips_mixit
+  delimiter: ";"
+  cache: data/latents/latents_vocos_5s.pt
+  max_sec: 5.0                    # matches data/latents/latents_vocos.pt (~469 frames @ 93.75 Hz, d_lat=100)
+  val_ratio: 0.15
+  test_ratio: 0.15
+  group_by_source: true
+
+model:
+  # d_lat=100 <= d_model=256 (2.56x expansion, no rank bottleneck).
+  d_model: 256
+  n_layers: 6
+  n_heads: 8
+  dropout: 0.1
+  use_duration_cond: true
+  use_joint_cond_mlp: false       # set true for v3 nonlinear [sp_emb; ct_emb] MLP
+
+train:
+  cache: ${data.cache}
+  ckpt: out/dit_vocos/dit_vocos.pt
+  ckpt_dir: out/dit_vocos/checkpoints
+  resume: null
+  epochs: 250
+  batch_size: 32
+  lr: 3e-4
+  weight_decay: 5e-2
+  betas: [0.9, 0.95]
+  eta_min: 1e-6
+  grad_clip: 1.0
+  cfg_drop: 0.15
+  ema_decay: 0.995
+  t_sampling: mixed
+  balance_mode: hierarchical      # calltype-first balancing prevents Alarm dominance
+  sampler_alpha: 0.6
+  sampler_min_count: 10
+  length_bucketed: true           # essential at 93.75 Hz: trims most 1-2s clips from 469 down to ~100-192 frames
+  bucket_pool_mult: 8
+  pad_multiple: 8
+  num_workers: null
+  save_every: 50
+  val_every: 1
+  val_seed: 42
+
+repa:
+  enabled: true
+  cache: data/latents/repa_vocos_5s_frame.pt
+  lambda: 0.30
+  lambda_end: 0.10                # non-zero floor keeps AVEX alignment without prototype collapse
+  anneal_start_frac: 0.6          # constant 0.30 for epochs 1..150, linear decay 0.30 -> 0.10 over 151..250
+  layer: null                     # null -> auto middle DiT block (layer 2 for L=6)
+  t_min: 0.2
+  t_weighting: linear
+  skip_uncond: true
+  proj_hidden_dim: null
+
+aug:
+  enabled: true                   # train-only on-the-fly mel augmentation
+  max_shift_frames: 8             # ~85 ms onset/offset trim at 93.75 Hz
+  jitter_std: 0.02                # gentle noise smoothing on deterministic log-mel bins
+  mixup_prob: 0.0                 # disabled on log-mel to avoid smearing harmonic peaks
+  mixup_min_w: 0.85
+
+wandb:
+  enabled: true
+  project: taiprimates-dit
+  entity: null
+  run_name: dit-${data.codec}-d${model.d_model}-l${model.n_layers}
+  mode: online
+  sample_every: 50
+  preview_dir: out/dit_vocos/previews/${wandb.run_name}
+  preview_pairs:
+    - [Diana, Alarm]
+    - [Diana, Contact]
+    - [Badius, Copulation]
+    - [Atys, Watch Call]
+    - [Polykomus, Alarm]
+  preview_steps: 40
+  preview_solver: midpoint
+  preview_cfg_species: 1.8
+  preview_cfg_call: 2.5
+  preview_cfg_interval: [0.15, 0.80]
+  preview_seed: 42
+
+generation:
+  ckpt: ${train.ckpt}
+  out_dir: out/dit_vocos/audio_out
+  species: Diana
+  calltype: Alarm
+  n_samples: 4
+  duration: 3.0
+  steps: 40
+  solver: midpoint
+  cfg_species: 1.8
+  cfg_call: 2.5
+  cfg_interval: [0.15, 0.80]
+  source_wav: null
+  strength: 0.6
+  seed: null
+
+hydra:
+  run:
+    dir: out/logs
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log

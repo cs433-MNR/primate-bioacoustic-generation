@@ -2,11 +2,15 @@
 
 from .dit import (
     DiTBlock,
+    DurationEmbedder,
+    REPAProjector,
     SmallAudioDiT,
     SwiGLU,
     TimestepEmbedder,
     apply_rope,
+    augment_latent_batch,
     flow_matching_loss,
+    repa_alignment_loss,
     sample_ode,
 )
 from .generation import (
@@ -28,10 +32,14 @@ from .trainer import train
 __all__ = [
     "SmallAudioDiT",
     "DiTBlock",
+    "DurationEmbedder",
+    "REPAProjector",
     "SwiGLU",
     "TimestepEmbedder",
     "apply_rope",
+    "augment_latent_batch",
     "flow_matching_loss",
+    "repa_alignment_loss",
     "sample_ode",
     "train",
     "generate_latents",

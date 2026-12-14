@@ -1,0 +1,26 @@
+# @package _global_
+# Text-only TangoFlux LoRA config (Flan-T5 prompt + duration + unfrozen fc, no class residuals/tokens).
+# Inherits CUDA + W&B LoRA settings from configs/tangoflux/tangoflux_lora.yaml and disables hybrid class conditioning.
+#
+# Usage:
+#   uv run python src/tangoflux/trainer.py --config-name tangoflux_lora_text_only
+#
+# Generation:
+#   uv run python src/tangoflux/generation.py --config-name tangoflux_lora_text_only \
+#       generation.species=Diana generation.calltype=Alarm
+
+defaults:
+  - tangoflux_lora
+  - _self_
+
+model:
+  use_class_residuals: false
+  use_class_tokens: false
+
+train:
+  ckpt: out/tangoflux/tangoflux_lora.pt
+  ckpt_dir: out/tangoflux/checkpoints
+
+wandb:
+  run_name: tangoflux-lora-text-only
+  preview_dir: out/tangoflux/previews/${wandb.run_name}

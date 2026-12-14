@@ -1,0 +1,28 @@
+# @package _global_
+# Audio-Stream Full Fine-Tuning (v4, 403.9M trainable) — efficiency overrides for a single RTX 5090
+# (32 GB) Thunderbolt eGPU on a WSL2 laptop. Inherits ALL hyperparameters (LR, epochs, weight decay,
+# ckpt dtype/paths, W&B names) from `tangoflux_full_finetune.yaml`; only hardware knobs below differ.
+#
+# Measured on this machine (bf16, pad_to_max_seq_len=645), peak reserved VRAM incl. weights+grads+AdamW:
+#   bs=4 grad-ckpt, EMA on CPU  ->  8.1 GiB | ~23 samples/s, but EMA update = 2.17 s per optimizer step
+#   bs=4 grad-ckpt, EMA on GPU  ->  9.6 GiB | EMA update = 0.01 s
+#   bs=8 no grad-ckpt, EMA GPU  -> 14.8 GiB | ~50 samples/s   <- chosen (x4 accum = eff. batch 32, unchanged)
+# `ema_offload_cpu: true` copies 404M fp32 params over Thunderbolt every optimizer step (~2+ min of
+# stall per epoch); on a 32 GB card the 1.6 GB fp32 EMA shadow fits comfortably in VRAM instead.
+# Host RAM is unaffected either way (~50 GB available in WSL).
+#
+# Usage:
+#   uv run python -m tangoflux.trainer --config-name tangoflux_5090_full_finetune
+
+defaults:
+  - tangoflux_full_finetune
+  - _self_
+
+model:
+  gradient_checkpointing: false   # fits at bs=8 and is ~30% faster per sample
+
+train:
+  batch_size: 8                   # also used for the val loader
+  grad_accum_steps: 4             # effective batch 32 (same as parent)
+  ema_offload_cpu: false          # EMA shadow (+ val-time swap backup) in VRAM: ~+3 GiB, removes the TB stall
+  num_workers: 2

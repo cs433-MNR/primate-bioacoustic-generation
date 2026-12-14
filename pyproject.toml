@@ -28,6 +28,7 @@ dependencies = [
     "omegaconf>=2.3.1",
     "peft >=0.22.0",
     "scipy-stubs~=1.18.1",
+    "vocos>=0.1.0",
 ]
 
 [project.optional-dependencies]

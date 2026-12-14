@@ -178,6 +178,77 @@ def load_tangoflux_bundle(
     )
 
 
+def discover_tangoflux_checkpoints(
+    roots: Optional[PathLike | Sequence[PathLike]] = None,
+    *,
+    include_snapshots: bool = False,
+) -> list[dict[str, Any]]:
+    """Scan one or more output directories (e.g., `out/tangoflux*`) for TangoFlux `.pt` checkpoints.
+
+    Supports both LoRA adapter checkpoints and full fine-tuning checkpoints (`full_finetune=True`).
+
+    Args:
+        roots: Directory path or sequence of directories to scan. When `None`, scans all
+            `out/tangoflux*` directories under the current working directory.
+        include_snapshots: Whether to also scan `<root>/checkpoints/*.pt`. Defaults to `False`.
+
+    Returns:
+        list[dict[str, Any]]: Metadata rows suitable for `pd.DataFrame(...)`.
+    """
+    if roots is None:
+        root_list = sorted(p for p in Path("out").glob("tangoflux*") if p.is_dir())
+    elif isinstance(roots, (str, Path)):
+        root_list = [Path(roots)]
+    else:
+        root_list = [Path(r) for r in roots]
+
+    seen: set[Path] = set()
+    ckpt_files: list[tuple[Path, Path]] = []
+    for root_path in root_list:
+        if not root_path.exists():
+            continue
+        candidates = sorted(root_path.glob("*.pt"))
+        if include_snapshots and (root_path / "checkpoints").is_dir():
+            candidates += sorted((root_path / "checkpoints").glob("*.pt"))
+        for p in candidates:
+            resolved = p.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            ckpt_files.append((root_path, p))
+
+    rows: list[dict[str, Any]] = []
+    for root_path, p in ckpt_files:
+        try:
+            meta = torch.load(p, map_location="cpu", weights_only=True)
+            if not isinstance(meta, dict) or "adapter_config" not in meta:
+                continue
+            acfg = dict(meta.get("adapter_config", {}))
+            role = "last" if p.stem.endswith("_last") else ("snapshot" if "_ep" in p.stem else "best")
+            rows.append(
+                {
+                    "run_dir": str(root_path),
+                    "run_name": root_path.name,
+                    "path": str(p),
+                    "role": role,
+                    "epoch": int(meta.get("epoch", -1)),
+                    "train_loss": round(float(meta.get("loss", float("nan"))), 4),
+                    "val_loss": round(float(meta.get("val_loss", float("nan"))), 4),
+                    "full_finetune": bool(acfg.get("full_finetune", False)),
+                    "lora_r": int(acfg.get("lora_r", 0) or 0),
+                    "class_residuals": bool(acfg.get("use_class_residuals", False)),
+                    "class_tokens": bool(acfg.get("use_class_tokens", False)),
+                    "max_frames": int(meta.get("max_frames", -1)),
+                    "size_MB": round(p.stat().st_size / (1024 ** 2), 1),
+                    "has_ema": "ema" in meta,
+                }
+            )
+        except Exception as exc:
+            print(f"Skipped {p}: {exc}")
+
+    return rows
+
+
 @torch.no_grad()
 def generate_latents(
     cfg: Optional[ConfigSource] = None,
@@ -704,7 +775,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 _CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs" / "tangoflux")
 
 
-@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="tangoflux")
+@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="tangoflux_base")
 def _hydra_main(cfg: DictConfig) -> None:
     synth(cfg)
 

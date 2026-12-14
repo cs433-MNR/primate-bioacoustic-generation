@@ -1,0 +1,92 @@
+# Hydra configuration reproducing the larger SmallAudioDiT on Oobleck latents (out/dit_oobleck_256)
+# Trained run: W&B dit-oobleck-d256-l6 (bg8vcz8f) — 7.35M params, scheduled 400 epochs (stopped at ep 200),
+# best val_loss=1.15596 @ ep 108.
+#
+# Usage examples:
+#   uv run python src/dataset/encode.py --config-name oobleck
+#   uv run python src/dit/trainer.py --config-name dit_oobleck_256
+#   uv run python src/dit/trainer.py --config-name dit_oobleck_256 train.resume=out/dit_oobleck_256/checkpoints/dit_oobleck_ep0200.pt
+#   uv run python src/dit/generation.py --config-name dit_oobleck_256 generation.species=Diana generation.calltype=Alarm
+
+device: auto
+
+data:
+  codec: oobleck
+  clips_dir: data/clips_mixit
+  delimiter: ";"
+  cache: data/latents/latents_oobleck_10s.pt
+  max_sec: 10.0                   # matches data/latents/latents_oobleck_10s.pt (216 frames @ 21.53 Hz, d_lat=64)
+  val_ratio: 0.15
+  test_ratio: 0.15
+  group_by_source: true
+
+model:
+  # Larger DiT capacity ablation (7,354,176 params / 7.35M) with stronger class rebalancing (sampler_alpha=0.75).
+  d_model: 256
+  n_layers: 6
+  n_heads: 8
+  dropout: 0.1
+
+train:
+  cache: ${data.cache}
+  ckpt: out/dit_oobleck_256/dit_oobleck.pt
+  ckpt_dir: out/dit_oobleck_256/checkpoints   # independent snapshots: dit_oobleck_ep0050.pt, ep0100.pt, ...
+  resume: null                    # optional checkpoint path to resume training from
+  epochs: 400                     # cosine schedule T_max=400 (original run was stopped after ep 200)
+  batch_size: 32
+  lr: 3e-4
+  weight_decay: 5e-2
+  betas: [0.9, 0.95]
+  eta_min: 1e-6
+  grad_clip: 1.0
+  cfg_drop: 0.15
+  ema_decay: 0.995                # ~2.3-epoch half-life at 59 steps/epoch
+  t_sampling: mixed               # 50% Uniform [0, 1] + 50% Logit-Normal
+  sampler_alpha: 0.75
+  sampler_min_count: 10
+  num_workers: null               # auto: 2 on CUDA, 0 on MPS/CPU
+  save_every: 50
+  val_every: 1
+  val_seed: 42
+
+wandb:
+  enabled: true
+  project: taiprimates-dit
+  entity: null
+  run_name: dit-${data.codec}-d${model.d_model}-l${model.n_layers}
+  mode: online
+  sample_every: 50
+  preview_dir: out/dit_oobleck_256/previews/${wandb.run_name}   # saves local .wav previews even when wandb.enabled=false
+  preview_pairs:
+    - [Diana, Alarm]
+    - [Badius, Copulation]
+    - [Polykomus, Alarm]
+  preview_steps: 40
+  preview_solver: midpoint
+  preview_cfg_species: 2.0
+  preview_cfg_call: 2.0
+  preview_seed: 42
+
+generation:
+  ckpt: ${train.ckpt}
+  out_dir: out/dit_oobleck_256/audio_out
+  species: Diana
+  calltype: Alarm
+  n_samples: 4
+  duration: 3.0
+  steps: 40
+  solver: midpoint
+  cfg_species: 2.0
+  cfg_call: 2.0
+  source_wav: null
+  strength: 0.6
+  seed: null
+
+hydra:
+  run:
+    dir: out/logs
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log

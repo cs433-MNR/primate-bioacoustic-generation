@@ -1,0 +1,149 @@
+# Base Hydra configuration for TangoFlux fine-tuning, W&B monitoring, and generation.
+#
+# Shared defaults inherited by all TangoFlux training presets:
+#   - configs/tangoflux/tangoflux_lora.yaml           (standard audio-attention LoRA, r=16; hybrid conditioning)
+#   - configs/tangoflux/tangoflux_lora_text_only.yaml (text-only LoRA without class residuals/tokens)
+#   - configs/tangoflux/tangoflux_lora_large.yaml     (expanded audio Attention + FFN + AdaLN LoRA, r=64)
+#   - configs/tangoflux/tangoflux_full_finetune.yaml  (audio-stream full fine-tuning, text stream frozen)
+#
+# Hybrid conditioning (Flan-T5 text + zero-initialized species/calltype residuals & tokens)
+# is enabled by default.
+#
+# Usage examples:
+#   # Local / auto-device run using base defaults:
+#   uv run python src/tangoflux/trainer.py
+#
+#   # Training presets:
+#   uv run python src/tangoflux/trainer.py --config-name tangoflux_lora
+#   uv run python src/tangoflux/trainer.py --config-name tangoflux_lora_text_only
+#   uv run python src/tangoflux/trainer.py --config-name tangoflux_lora_large
+#   uv run python src/tangoflux/trainer.py --config-name tangoflux_full_finetune
+#
+#   # Zero-shot & fine-tuned generation:
+#   uv run python src/tangoflux/generation.py generation.zero_shot=true generation.species=Diana generation.calltype=Alarm
+#   uv run python src/tangoflux/generation.py --config-name tangoflux_lora_large generation.species=Diana generation.calltype=Alarm
+
+device: auto                      # auto-selects cuda -> mps -> cpu
+
+data:
+  codec: oobleck
+  cache: data/latents/latents_oobleck.pt
+  min_pair_count: 0               # >0 excludes ultra-rare (species, calltype) pairs consistently across splits
+  pad_to_max_seq_len: 645         # IMPORTANT: Zero-shot shows that only padding to 30s works consistently
+
+prompts:
+  cache: data/latents/tangoflux_prompts_flan_t5.pt
+  text_encoder_name: google/flan-t5-large
+  max_text_seq_len: 64
+  template: "{species_name} {calltype_phrase}, primate vocalization"
+  species_map:
+    Atys: "sooty mangabey"
+    Badius: "western red colobus monkey"
+    Campbelli: "Campbell's monkey"
+    Diana: "Diana monkey"
+    Petaurista: "lesser spot-nosed monkey"
+    Polykomus: "king colobus monkey"
+
+model:
+  repo_id: declare-lab/TangoFlux
+  local_dir: null                 # optional local dir with config.json + tangoflux.safetensors
+  full_finetune: false            # if true, skip LoRA and unfreeze FluxTransformer2DModel directly
+  freeze_text_stream: true        # when full_finetune=true, keep text-stream projections frozen to prevent conditioning collapse
+  lora_r: 16
+  lora_alpha: 16
+  lora_dropout: 0.05
+  # Adapt audio-stream projections only (preserve pretrained `add_*` text-stream projections
+  # to prevent LoRA from suppressing text/class conditioning into an unconditional average).
+  lora_target_modules:
+    - to_q
+    - to_k
+    - to_v
+    - to_out.0
+  unfreeze_fc: true               # adapts pooled text -> AdaLN projection for primate taxonomy
+  unfreeze_duration_embedder: false
+  # Hybrid conditioning (default): zero-initialized (species, calltype) residual embeddings + tokens
+  # injected into AdaLN and joint attention, enabling explicit class separation and decomposed CFG.
+  use_class_residuals: true
+  class_cond_dim: 128
+  use_class_tokens: true
+  gradient_checkpointing: true    # MPS / <=24GB CUDA: true | 40GB+ CUDA: false for ~25% faster steps
+
+train:
+  cache: ${data.cache}
+  ckpt: out/tangoflux_hybrid/tangoflux_hybrid.pt
+  ckpt_dir: out/tangoflux_hybrid/checkpoints
+  resume: null                    # optional checkpoint path to resume training from
+  epochs: 80
+  # Effective batch size = batch_size * grad_accum_steps (32 by default).
+  batch_size: 8
+  grad_accum_steps: 4
+  # CUDA (Ampere+): "bf16" | older CUDA (T4/V100): "fp16" | MPS: "no" | "auto": bf16 on supported CUDA else fp32.
+  mixed_precision: "bf16"
+  lr: 1e-4
+  class_adapter_lr_mult: 5.0      # class_adapter learns faster than LoRA to separate classes cleanly
+  weight_decay: 1e-2
+  betas: [0.9, 0.999]
+  warmup_ratio: 0.05
+  eta_min: 1e-6
+  grad_clip: 1.0
+  cfg_drop: 0.15
+  pad_loss_weight: 0.15           # per-clip weighted silence anchor (valid : pad = 1 : 0.15); keeps frames [valid:645] calibrated
+  t_sampling: logit_normal        # logit_normal (TangoFlux default), mixed, or uniform
+  ema_decay: 0.995
+  ema_offload_cpu: null           # auto: true for full_finetune, false for LoRA (keeps EMA fp32 shadow off GPU VRAM)
+  ckpt_dtype: null                # null keeps fp32; set "bf16" for compact full-FT checkpoints (~1.6 GB vs ~3.2 GB)
+  save_optimizer_in_best: null    # auto: false for full_finetune (optimizer saved in *_last.pt only), true for LoRA
+  sampler_alpha: 0.75             # stronger class balancing against Diana / Alarm dominance
+  sampler_min_count: 10
+  # MPS/macOS default: 0 (avoids spawn/fork overhead). CUDA Linux: 2 or 4.
+  num_workers: 0
+  pin_memory: null                # auto: true on CUDA, false on MPS/CPU
+  save_every: 10
+  val_every: 1
+  val_seed: 42
+
+wandb:
+  enabled: false                  # set true when logging runs to W&B
+  project: taiprimates-tangoflux
+  entity: null
+  run_name: tangoflux-lora-r${model.lora_r}-res${model.use_class_residuals}
+  mode: online
+  sample_every: 10
+  preview_dir: out/tangoflux_hybrid/previews/${wandb.run_name}
+  preview_pairs:
+    - [Diana, Alarm]
+    - [Badius, Copulation]
+    - [Polykomus, Alarm]
+  preview_steps: 30
+  preview_solver: euler
+  preview_cfg_scale: 3.5
+  preview_cfg_species: 3.5
+  preview_cfg_call: 3.5
+  preview_seed: 42
+
+generation:
+  ckpt: ${train.ckpt}
+  zero_shot: false                # set true to evaluate/sample base TangoFlux without fine-tuned weights
+  out_dir: out/tangoflux/audio_out
+  species: Diana
+  calltype: Alarm
+  n_samples: 4
+  duration: 3.0
+  gen_frames: 645                 # null -> ceil(duration * sr / stride); set 216 or 645 for fixed-window generation
+  steps: 40
+  solver: euler                   # euler (FlowMatchEulerDiscreteScheduler equivalent) or midpoint
+  cfg_scale: 3.5
+  cfg_species: null               # set distinct cfg_species / cfg_call for decomposed CFG
+  cfg_call: null
+  source_wav: null
+  strength: 0.6
+  seed: null
+
+hydra:
+  run:
+    dir: out/logs
+  output_subdir: null
+  job_logging:
+    handlers:
+      file:
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}_${now:%Y-%m-%d_%H-%M-%S}.log

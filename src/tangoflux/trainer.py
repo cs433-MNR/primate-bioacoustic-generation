@@ -1,6 +1,6 @@
 """Training script for TangoFlux LoRA fine-tuning on cached raw Oobleck latents.
 
-Configured via Hydra (`configs/tangoflux/tangoflux.yaml`) and reuses:
+Configured via Hydra (`configs/tangoflux/tangoflux_base.yaml` and preset configs) and reuses:
 - `src/dataset/` (`CachedLatentDataset(normalize=False, return_duration=True)`,
   `make_balanced_loader`, `make_eval_loader`)
 - `src/codec/` (`load_codec("oobleck")`, `decode_latent`)
@@ -32,15 +32,16 @@ from monitoring import WandbMonitor
 from utils.types import ConfigSource, DeviceLike
 from utils.utils import load_dict_config, resolve_device
 
-from .backbone import TangoFluxBackbone, load_pretrained_tangoflux
-from .flow import sample_tangoflux_ode, tangoflux_flow_loss
-from .model import (
+
+from tangoflux.backbone import TangoFluxBackbone, load_pretrained_tangoflux
+from tangoflux.flow import sample_tangoflux_ode, tangoflux_flow_loss
+from tangoflux.model import (
     DEFAULT_LORA_TARGET_MODULES,
     TangoFluxLoRAModel,
     TrainableEMA,
     save_adapter_checkpoint,
 )
-from .prompts import (
+from tangoflux.prompts import (
     DEFAULT_PROMPT_TEMPLATE,
     PromptEmbeddingCache,
     build_or_load_prompt_cache,
@@ -79,6 +80,24 @@ def _resolve_amp_context(mixed_precision: str, device: str):
 
     raise ValueError(
         f"Unsupported mixed_precision={mixed_precision!r}. Expected 'no', 'fp32', 'bf16', 'fp16', or 'auto'."
+    )
+
+
+def _resolve_ckpt_dtype(ckpt_dtype: Any) -> Optional[torch.dtype]:
+    """Resolve optional checkpoint tensor dtype string ('bf16', 'fp16', 'fp32', or None)."""
+    if ckpt_dtype is None:
+        return None
+    val = str(ckpt_dtype).strip().lower()
+    if val in ("", "none", "null", "auto"):
+        return None
+    if val in ("bf16", "bfloat16"):
+        return torch.bfloat16
+    if val in ("fp16", "float16"):
+        return torch.float16
+    if val in ("fp32", "float32"):
+        return torch.float32
+    raise ValueError(
+        f"Unsupported ckpt_dtype={ckpt_dtype!r}. Expected None, 'bf16', 'fp16', or 'fp32'."
     )
 
 
@@ -241,7 +260,7 @@ def train(
     """Fine-tune TangoFlux with LoRA on cached raw Oobleck primate latents.
 
     Args:
-        cfg: Hydra `DictConfig` or path to a `.yaml` config (`configs/tangoflux/tangoflux.yaml`).
+        cfg: Hydra `DictConfig` or path to a `.yaml` config (`configs/tangoflux/tangoflux_base.yaml`).
         backbone: Optional preloaded `TangoFluxBackbone` (useful for tests or notebooks).
         prompt_cache: Optional preloaded `PromptEmbeddingCache` (skips Flan-T5 loading).
         preview_codec: Optional preloaded `OobleckCodec` for periodic audio previews.
@@ -351,12 +370,16 @@ def train(
 
     target_modules_raw = model_cfg.get("lora_target_modules", list(DEFAULT_LORA_TARGET_MODULES))
     target_modules = [str(m) for m in target_modules_raw]
+    full_finetune = bool(model_cfg.get("full_finetune", False))
+    freeze_text_stream = bool(model_cfg.get("freeze_text_stream", True))
     model = TangoFluxLoRAModel(
         backbone,
         lora_r=int(model_cfg.get("lora_r", 16)),
         lora_alpha=int(model_cfg.get("lora_alpha", 16)),
         lora_dropout=float(model_cfg.get("lora_dropout", 0.05)),
         lora_target_modules=target_modules,
+        full_finetune=full_finetune,
+        freeze_text_stream=freeze_text_stream,
         unfreeze_fc=bool(model_cfg.get("unfreeze_fc", True)),
         unfreeze_duration_embedder=bool(model_cfg.get("unfreeze_duration_embedder", False)),
         use_class_residuals=bool(model_cfg.get("use_class_residuals", False)),
@@ -368,15 +391,27 @@ def train(
     ).to(dev)
 
     ema_decay = float(train_cfg.get("ema_decay", 0.995))
-    ema = TrainableEMA(model, decay=ema_decay)
+    ema_offload_raw = train_cfg.get("ema_offload_cpu", None)
+    ema_offload_cpu = full_finetune if ema_offload_raw is None else bool(ema_offload_raw)
+    ema = TrainableEMA(model, decay=ema_decay, offload_to_cpu=ema_offload_cpu)
+
+    ckpt_dtype = _resolve_ckpt_dtype(train_cfg.get("ckpt_dtype", None))
+    save_opt_best_raw = train_cfg.get("save_optimizer_in_best", None)
+    save_optimizer_in_best = (not full_finetune) if save_opt_best_raw is None else bool(save_opt_best_raw)
 
     counts = model.parameter_counts()
     n_val = len(val_dataset) if val_dataset is not None else 0
+    mode_tag = "FullFT" if full_finetune else f"LoRA(r={model.lora_r})"
+    core_detail = (
+        f"transformer={counts['transformer']:,}"
+        if full_finetune
+        else f"lora={counts['lora']:,}"
+    )
     print(
-        f"TangoFluxLoRAModel ready: total={counts['total']:,} | "
+        f"TangoFlux [{mode_tag}] ready: total={counts['total']:,} | "
         f"trainable={counts['trainable']:,} ({100.0 * counts['trainable'] / max(1, counts['total']):.2f}%) "
-        f"[lora={counts['lora']:,}, fc={counts['fc']:,}, class_adapter={counts['class_adapter']:,}] | "
-        f"clips: train={len(dataset)}, val={n_val} | eff_batch={batch_size * grad_accum_steps}"
+        f"[{core_detail}, fc={counts['fc']:,}, class_adapter={counts['class_adapter']:,}] | "
+        f"ema_cpu={ema_offload_cpu} | clips: train={len(dataset)}, val={n_val} | eff_batch={batch_size * grad_accum_steps}"
     )
 
     epochs = int(train_cfg.epochs)
@@ -491,7 +526,11 @@ def train(
         "sampler_alpha": sampler_alpha,
         "sampler_min_count": sampler_min_count,
     }
-    default_run_name = f"tangoflux-lora-r{model.lora_r}-res{int(model.use_class_residuals)}"
+    default_run_name = (
+        f"tangoflux-fullft-res{int(model.use_class_residuals)}"
+        if full_finetune
+        else f"tangoflux-lora-r{model.lora_r}-res{int(model.use_class_residuals)}"
+    )
 
     with WandbMonitor(wandb_cfg, run_config=run_meta, default_run_name=default_run_name) as monitor:
         if monitor.previews_enabled and preview_codec is None:
@@ -646,9 +685,10 @@ def train(
                         ckpt_path,
                         model,
                         ema=ema,
-                        optimizer=optimizer,
-                        scheduler=scheduler,
+                        optimizer=optimizer if save_optimizer_in_best else None,
+                        scheduler=scheduler if save_optimizer_in_best else None,
                         extra_meta=extra_meta,
+                        ckpt_dtype=ckpt_dtype,
                     )
                 if save_snapshot:
                     ep_ckpt_path = snapshot_dir / f"{ckpt_path.stem}_ep{epoch:04d}{ckpt_path.suffix}"
@@ -656,9 +696,10 @@ def train(
                         ep_ckpt_path,
                         model,
                         ema=ema,
-                        optimizer=optimizer,
-                        scheduler=scheduler,
+                        optimizer=optimizer if save_optimizer_in_best else None,
+                        scheduler=scheduler if save_optimizer_in_best else None,
                         extra_meta=extra_meta,
+                        ckpt_dtype=ckpt_dtype,
                     )
                 if save_last:
                     save_adapter_checkpoint(
@@ -668,6 +709,7 @@ def train(
                         optimizer=optimizer,
                         scheduler=scheduler,
                         extra_meta=extra_meta,
+                        ckpt_dtype=ckpt_dtype,
                     )
 
             metrics = {
@@ -748,7 +790,7 @@ def train(
 _CONFIG_DIR = str(Path(__file__).resolve().parents[2] / "configs" / "tangoflux")
 
 
-@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="tangoflux")
+@hydra.main(version_base=None, config_path=_CONFIG_DIR, config_name="tangoflux_base")
 def main(cfg: DictConfig) -> None:
     """Hydra entrypoint for TangoFlux LoRA fine-tuning."""
     train(cfg)

@@ -2,7 +2,10 @@
 
 ## Current Implemented Methods
 
-* [Diffusion Transoformer (DiT) (`src/dit/`)](src/dit/README.md): a from scratch implementation of a diffusion transoformer for audio generation. 
+* [Diffusion Transformer (DiT) (`src/dit/`)](src/dit/README.md): a from-scratch Diffusion Transformer (`SmallAudioDiT`) trained with Optimal-Transport Conditional Flow Matching on continuous codec latents (Oobleck / EnCodec).
+* [TangoFlux LoRA Fine-Tuning (`src/tangoflux/`)](src/tangoflux/README.md): parameter-efficient LoRA fine-tuning of Declare Labs' 44.1 kHz TangoFlux MMDiT (~515M) on Oobleck latents with text + optional hybrid `(species, calltype)` conditioning.
+
+## Trained Models Overview
 
 ## Repository Organization
 
@@ -13,13 +16,15 @@ The following file structure is used:
 ├── configs/            # YAML configuration files (Hydra / OmegaConf)
 ├── data/               # Local datasets (gitignored, e.g. data/DataTaiNationalPark/)
 ├── external/           # External repositories (gitignored, e.g. external/bio-acoustics-main/)
+├── notebooks/          # End-to-end analysis, verification, and cross-model eval notebooks (01..08)
 ├── out/                # Generated outputs, checkpoints, and artifacts (gitignored)
 └── src/                # Python package source
-    ├── dit/            # A Diffusion Transoformer
     ├── codec/          # Setup of multiple audio codecs for latent representation
-    ├── dataset/        # All cade related to the preparation of the dataset
-    ├── eval/           # Evaluation methods for audio generations
+    ├── dataset/        # All code related to the preparation of the dataset
+    ├── dit/            # From-scratch Diffusion Transformer (SmallAudioDiT)
+    ├── eval/           # Evaluation metrics and AVEX classification utilities
     ├── monitoring/     # Experiment tracking and W&B logging (wandb_logger.py)
+    ├── tangoflux/      # TangoFlux LoRA fine-tuning, flow matching, and synthesis
     ├── utils/          # Shared audio and general utilities (audio.py, utils.py)
     └── viewer/         # Audio plotting and visualization helpers (audio_plots.py)
 ```

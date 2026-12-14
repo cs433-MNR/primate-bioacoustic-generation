@@ -1,0 +1,27 @@
+# @package _global_
+# Expanded-Capacity LoRA (v3, r=64) — efficiency overrides for a single RTX 5090 (32 GB) Thunderbolt eGPU
+# on a WSL2 laptop. Inherits ALL hyperparameters (LR, epochs, targets, paths, W&B names) from
+# `tangoflux_lora_large.yaml`; only hardware/throughput knobs below differ.
+#
+# Measured on this machine (bf16, pad_to_max_seq_len=645, 36.25M trainable), peak reserved VRAM:
+#   bs= 8 grad-ckpt      ->  3.8 GiB | ~21 samples/s   (inherited default)
+#   bs=16 grad-ckpt      ->  4.7 GiB | ~35 samples/s
+#   bs= 8 no grad-ckpt   -> 12.3 GiB | ~44 samples/s   <- chosen (x4 accum = eff. batch 32, unchanged)
+#   bs=16 no grad-ckpt   -> 21.0 GiB | ~52 samples/s   (only ~15% faster; too close to the VRAM budget)
+# ~5 GiB VRAM is already used by the Windows desktop/browser, so the trainer is kept well under ~22 GiB
+# to leave room for W&B in the browser. If VRAM is ever tight: model.gradient_checkpointing=true.
+#
+# Usage:
+#   uv run python -m tangoflux.trainer --config-name tangoflux_5090_lora_large
+
+defaults:
+  - tangoflux_lora_large
+  - _self_
+
+model:
+  gradient_checkpointing: false   # ~2x faster than checkpointing at bs=8
+
+train:
+  batch_size: 8                   # also used for the val loader
+  grad_accum_steps: 4             # effective batch 32 (same as parent)
+  num_workers: 2                  # latents are in RAM; more workers only cost host RAM/CPU
