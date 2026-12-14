@@ -36,17 +36,34 @@ dac = ["descript-audio-codec"]
 eval = ["avex"]
 notebooks = ["ipykernel", "ipywidgets"]
 dev = ["pytest"]
+f5tts = ["f5-tts>=1.1", "vocos", "safetensors", "bitsandbytes"]
+vampnet = ["descript-audiotools", "einops", "loralib", "bitsandbytes"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.uv]
-override-dependencies = ["protobuf>=3.20.2", "encodec>=0.1.1"]
+override-dependencies = [
+    "protobuf>=3.20.2",
+    # vocos (f5tts extra) pins encodec==0.1.1; keep the git version used by the codecs
+    "encodec",
+    # cached-path (f5-tts dep, only used by F5's own CLI/Gradio apps) caps huggingface-hub<2,
+    # rich<14, filelock<4 for the whole lockfile; our code never imports it
+    "cached-path; sys_platform == 'never'",
+]
 
 [tool.uv.sources]
 taiprimates = { path = "external/bio-acoustics-main", editable = true }
 encodec = { git = "https://github.com/facebookresearch/encodec.git" }
 descript-audio-codec = { git = "https://github.com/descriptinc/descript-audio-codec.git" }
+# PyPI's Windows torch wheel is CPU-only; use the CUDA build there. Linux/macOS keep PyPI.
+# torchaudio (py3-none stable-ABI wheel, no exact torch pin) stays on PyPI everywhere.
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 
 [project.scripts]
