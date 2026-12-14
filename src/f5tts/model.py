@@ -142,7 +142,12 @@ def load_model(
         return model, {"source": "original", "pretrained": str(pretrained)}
     blob = torch.load(Path(ckpt), map_location="cpu", weights_only=False)
     meta = dict(blob["meta"])
-    model = build_cfm(meta.get("arch"), meta.get("vocab_file"))
+    # Older checkpoints store the default vocab as an absolute path from the training machine;
+    # fall back to the identical vocab.txt shipped with this machine's f5-tts install.
+    vocab = vocab_file or meta.get("vocab_file")
+    if vocab and not Path(vocab).exists():
+        vocab = None
+    model = build_cfm(meta.get("arch"), vocab)
     model.load_state_dict(blob["state_dict"], strict=True)  # casts bf16 -> model dtype
     meta["source"] = "finetuned"
     return model, meta

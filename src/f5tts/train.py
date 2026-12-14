@@ -166,7 +166,8 @@ def train(cfg: DictConfig, model: Optional[torch.nn.Module] = None, vocoder: Opt
         vocoder = load_vocoder(str(cfg.model.vocoder), "cpu")
     preview_pairs = [tuple(p) for p in (tc.preview_pairs or [])]
 
-    meta = {"arch": arch, "vocab_file": vocab_file, "mel": dict(MEL), "text": text_kw,
+    # None = f5-tts's bundled vocab, so the checkpoint doesn't depend on this machine's paths
+    meta = {"arch": arch, "vocab_file": str(cfg.model.vocab_file) if cfg.model.get("vocab_file") else None, "mel": dict(MEL), "text": text_kw,
             "pretrained": str(cfg.model.pretrained), "clips_dir": str(cfg.data.clips_dir),
             "max_sec": float(cfg.data.max_sec), "ema_decay": float(tc.ema_decay)}
 
