@@ -233,7 +233,7 @@ __marimo__/
 *.safetensors
 !taiprimates/generation/weights/*/*.safetensors
 *.npy
-*.wav
+# *.wav
 *.mp3
 results_*.png
 results_*.csv
@@ -252,3 +252,4 @@ out/
 external/
 skills/
 wandb/
+latex/
