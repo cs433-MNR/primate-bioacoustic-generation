@@ -1,8 +1,8 @@
 model_name,adaptation,total_params_M,trainable_params_M,trainable_pct,n_clips,n_pairs,native_sr_hz,median_dur_s,sec_per_clip
-SmallAudioDiT v3 (Oobleck) 256,from-scratch,7.63,7.63,100.0,80,10,44100,1.02,0.25
-SmallAudioDiT v3 (Vocos) 256,from-scratch,7.46,7.46,100.0,80,10,24000,1.01,0.2
-TangoFlux LoRA v2 Large (Hybrid),LoRA (r=64),553.21,36.25,6.55,80,10,44100,1.02,14.51
-TangoFlux Full-Fine Tuning v2 (Hybrid),FullFT (audio),518.54,403.88,77.89,80,10,44100,1.02,11.85
-VampNet (Coarse + C2F),FullFT (coarse+c2f),608.52,608.52,100.0,80,10,44100,1.02,2.72
-F5-TTS (Full FT),FullFT (DiT),337.1,337.1,100.0,80,10,24000,1.02,1.32
-AudioLDM2 (taiprimates),UNet FT (ref),712.0,346.0,48.6,80,10,16000,1.04,12.21
+SmallAudioDiT v3 (Oobleck) 256,from-scratch,7.63,7.63,100.0,200,10,44100,1.02,0.24
+SmallAudioDiT v3 (Vocos) 256,from-scratch,7.46,7.46,100.0,200,10,24000,1.01,0.19
+TangoFlux LoRA v2 Large (Hybrid),LoRA (r=64),553.21,36.25,6.55,200,10,44100,1.02,14.83
+TangoFlux Full-Fine Tuning v2 (Hybrid),FullFT (audio),518.54,403.88,77.89,200,10,44100,1.02,11.71
+VampNet (Coarse + C2F),FullFT (coarse+c2f),608.52,608.52,100.0,200,10,44100,1.02,2.67
+F5-TTS (Full FT),FullFT (DiT),337.1,337.1,100.0,200,10,24000,1.02,1.31
+AudioLDM2 (taiprimates),UNet FT (ref),712.0,346.0,48.6,200,10,16000,1.04,13.16

@@ -1,8 +1,8 @@
 model_name,perch_mean_d_train,perch_mean_d_test,perch_gen_gap,perch_dist_ratio,perch_copy_rate,perch_max_train_sim
-SmallAudioDiT v3 (Oobleck) 256,0.3306,0.4086,0.078,0.809,0.0,0.87
-SmallAudioDiT v3 (Vocos) 256,0.3402,0.414,0.0739,0.822,0.0,0.842
-TangoFlux LoRA v2 Large (Hybrid),0.4117,0.468,0.0563,0.88,0.0,0.878
-TangoFlux Full-Fine Tuning v2 (Hybrid),0.4031,0.4686,0.0655,0.86,0.0,0.846
-VampNet (Coarse + C2F),0.3781,0.4303,0.0521,0.879,0.0,0.855
-F5-TTS (Full FT),0.3988,0.4407,0.042,0.905,0.0,0.8
-AudioLDM2 (taiprimates),0.4311,0.4632,0.032,0.931,0.0,0.782
+SmallAudioDiT v3 (Oobleck) 256,0.3298,0.3965,0.0667,0.832,0.0,0.881
+SmallAudioDiT v3 (Vocos) 256,0.3443,0.3993,0.0549,0.862,0.0,0.856
+TangoFlux LoRA v2 Large (Hybrid),0.4001,0.4409,0.0408,0.907,0.0,0.878
+TangoFlux Full-Fine Tuning v2 (Hybrid),0.4093,0.4443,0.035,0.921,0.0,0.853
+VampNet (Coarse + C2F),0.3835,0.43,0.0465,0.892,0.0,0.855
+F5-TTS (Full FT),0.3992,0.4237,0.0245,0.942,0.0,0.805
+AudioLDM2 (taiprimates),0.4303,0.4593,0.029,0.937,0.0,0.782

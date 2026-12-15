@@ -7,6 +7,18 @@ Atys,Alarm,4,1.0,1.0,16000,9.031,notebooks/eval/samples/audioldm2_taiprimates/At
 Atys,Alarm,5,1.0,1.0,16000,9.031,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_05.wav
 Atys,Alarm,6,1.0,1.0,16000,9.031,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_06.wav
 Atys,Alarm,7,1.0,1.0,16000,9.031,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_07.wav
+Atys,Alarm,8,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_08.wav
+Atys,Alarm,9,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_09.wav
+Atys,Alarm,10,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_10.wav
+Atys,Alarm,11,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_11.wav
+Atys,Alarm,12,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_12.wav
+Atys,Alarm,13,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_13.wav
+Atys,Alarm,14,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_14.wav
+Atys,Alarm,15,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_15.wav
+Atys,Alarm,16,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_16.wav
+Atys,Alarm,17,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_17.wav
+Atys,Alarm,18,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_18.wav
+Atys,Alarm,19,1.0,1.0,16000,9.677,notebooks/eval/samples/audioldm2_taiprimates/Atys_Alarm_19.wav
 Atys,Watch Call,0,1.07,1.07,16000,9.058,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_00.wav
 Atys,Watch Call,1,1.07,1.07,16000,9.058,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_01.wav
 Atys,Watch Call,2,1.07,1.07,16000,9.058,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_02.wav
@@ -15,6 +27,18 @@ Atys,Watch Call,4,1.07,1.07,16000,9.058,notebooks/eval/samples/audioldm2_taiprim
 Atys,Watch Call,5,1.07,1.07,16000,9.058,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_05.wav
 Atys,Watch Call,6,1.07,1.07,16000,9.058,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_06.wav
 Atys,Watch Call,7,1.07,1.07,16000,9.058,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_07.wav
+Atys,Watch Call,8,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_08.wav
+Atys,Watch Call,9,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_09.wav
+Atys,Watch Call,10,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_10.wav
+Atys,Watch Call,11,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_11.wav
+Atys,Watch Call,12,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_12.wav
+Atys,Watch Call,13,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_13.wav
+Atys,Watch Call,14,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_14.wav
+Atys,Watch Call,15,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_15.wav
+Atys,Watch Call,16,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_16.wav
+Atys,Watch Call,17,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_17.wav
+Atys,Watch Call,18,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_18.wav
+Atys,Watch Call,19,1.07,1.07,16000,9.728,notebooks/eval/samples/audioldm2_taiprimates/Atys_Watch_Call_19.wav
 Badius,Alarm,0,1.0,1.0,16000,8.932,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_00.wav
 Badius,Alarm,1,1.0,1.0,16000,8.932,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_01.wav
 Badius,Alarm,2,1.0,1.0,16000,8.932,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_02.wav
@@ -23,6 +47,18 @@ Badius,Alarm,4,1.0,1.0,16000,8.932,notebooks/eval/samples/audioldm2_taiprimates/
 Badius,Alarm,5,1.0,1.0,16000,8.932,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_05.wav
 Badius,Alarm,6,1.0,1.0,16000,8.932,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_06.wav
 Badius,Alarm,7,1.0,1.0,16000,8.932,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_07.wav
+Badius,Alarm,8,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_08.wav
+Badius,Alarm,9,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_09.wav
+Badius,Alarm,10,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_10.wav
+Badius,Alarm,11,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_11.wav
+Badius,Alarm,12,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_12.wav
+Badius,Alarm,13,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_13.wav
+Badius,Alarm,14,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_14.wav
+Badius,Alarm,15,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_15.wav
+Badius,Alarm,16,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_16.wav
+Badius,Alarm,17,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_17.wav
+Badius,Alarm,18,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_18.wav
+Badius,Alarm,19,1.0,1.0,16000,9.534,notebooks/eval/samples/audioldm2_taiprimates/Badius_Alarm_19.wav
 Badius,Copulation,0,5.0,5.0,16000,21.077,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_00.wav
 Badius,Copulation,1,5.0,5.0,16000,21.077,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_01.wav
 Badius,Copulation,2,5.0,5.0,16000,21.077,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_02.wav
@@ -31,6 +67,18 @@ Badius,Copulation,4,5.0,5.0,16000,21.077,notebooks/eval/samples/audioldm2_taipri
 Badius,Copulation,5,5.0,5.0,16000,21.077,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_05.wav
 Badius,Copulation,6,5.0,5.0,16000,21.077,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_06.wav
 Badius,Copulation,7,5.0,5.0,16000,21.077,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_07.wav
+Badius,Copulation,8,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_08.wav
+Badius,Copulation,9,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_09.wav
+Badius,Copulation,10,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_10.wav
+Badius,Copulation,11,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_11.wav
+Badius,Copulation,12,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_12.wav
+Badius,Copulation,13,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_13.wav
+Badius,Copulation,14,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_14.wav
+Badius,Copulation,15,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_15.wav
+Badius,Copulation,16,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_16.wav
+Badius,Copulation,17,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_17.wav
+Badius,Copulation,18,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_18.wav
+Badius,Copulation,19,5.0,5.0,16000,24.93,notebooks/eval/samples/audioldm2_taiprimates/Badius_Copulation_19.wav
 Campbelli,Alarm,0,1.0,1.0,16000,8.847,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_00.wav
 Campbelli,Alarm,1,1.0,1.0,16000,8.847,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_01.wav
 Campbelli,Alarm,2,1.0,1.0,16000,8.847,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_02.wav
@@ -39,6 +87,18 @@ Campbelli,Alarm,4,1.0,1.0,16000,8.847,notebooks/eval/samples/audioldm2_taiprimat
 Campbelli,Alarm,5,1.0,1.0,16000,8.847,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_05.wav
 Campbelli,Alarm,6,1.0,1.0,16000,8.847,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_06.wav
 Campbelli,Alarm,7,1.0,1.0,16000,8.847,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_07.wav
+Campbelli,Alarm,8,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_08.wav
+Campbelli,Alarm,9,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_09.wav
+Campbelli,Alarm,10,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_10.wav
+Campbelli,Alarm,11,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_11.wav
+Campbelli,Alarm,12,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_12.wav
+Campbelli,Alarm,13,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_13.wav
+Campbelli,Alarm,14,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_14.wav
+Campbelli,Alarm,15,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_15.wav
+Campbelli,Alarm,16,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_16.wav
+Campbelli,Alarm,17,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_17.wav
+Campbelli,Alarm,18,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_18.wav
+Campbelli,Alarm,19,1.0,1.0,16000,11.16,notebooks/eval/samples/audioldm2_taiprimates/Campbelli_Alarm_19.wav
 Diana,Alarm,0,2.99,2.99,16000,15.122,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_00.wav
 Diana,Alarm,1,2.99,2.99,16000,15.122,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_01.wav
 Diana,Alarm,2,2.99,2.99,16000,15.122,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_02.wav
@@ -47,6 +107,18 @@ Diana,Alarm,4,2.99,2.99,16000,15.122,notebooks/eval/samples/audioldm2_taiprimate
 Diana,Alarm,5,2.99,2.99,16000,15.122,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_05.wav
 Diana,Alarm,6,2.99,2.99,16000,15.122,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_06.wav
 Diana,Alarm,7,2.99,2.99,16000,15.122,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_07.wav
+Diana,Alarm,8,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_08.wav
+Diana,Alarm,9,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_09.wav
+Diana,Alarm,10,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_10.wav
+Diana,Alarm,11,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_11.wav
+Diana,Alarm,12,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_12.wav
+Diana,Alarm,13,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_13.wav
+Diana,Alarm,14,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_14.wav
+Diana,Alarm,15,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_15.wav
+Diana,Alarm,16,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_16.wav
+Diana,Alarm,17,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_17.wav
+Diana,Alarm,18,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_18.wav
+Diana,Alarm,19,2.99,2.99,16000,17.036,notebooks/eval/samples/audioldm2_taiprimates/Diana_Alarm_19.wav
 Diana,Contact,0,1.0,1.0,16000,9.255,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_00.wav
 Diana,Contact,1,1.0,1.0,16000,9.255,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_01.wav
 Diana,Contact,2,1.0,1.0,16000,9.255,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_02.wav
@@ -55,6 +127,18 @@ Diana,Contact,4,1.0,1.0,16000,9.255,notebooks/eval/samples/audioldm2_taiprimates
 Diana,Contact,5,1.0,1.0,16000,9.255,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_05.wav
 Diana,Contact,6,1.0,1.0,16000,9.255,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_06.wav
 Diana,Contact,7,1.0,1.0,16000,9.255,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_07.wav
+Diana,Contact,8,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_08.wav
+Diana,Contact,9,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_09.wav
+Diana,Contact,10,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_10.wav
+Diana,Contact,11,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_11.wav
+Diana,Contact,12,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_12.wav
+Diana,Contact,13,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_13.wav
+Diana,Contact,14,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_14.wav
+Diana,Contact,15,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_15.wav
+Diana,Contact,16,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_16.wav
+Diana,Contact,17,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_17.wav
+Diana,Contact,18,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_18.wav
+Diana,Contact,19,1.0,1.0,16000,10.365,notebooks/eval/samples/audioldm2_taiprimates/Diana_Contact_19.wav
 Diana,Trill,0,1.0,1.0,16000,9.179,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_00.wav
 Diana,Trill,1,1.0,1.0,16000,9.179,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_01.wav
 Diana,Trill,2,1.0,1.0,16000,9.179,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_02.wav
@@ -63,6 +147,18 @@ Diana,Trill,4,1.0,1.0,16000,9.179,notebooks/eval/samples/audioldm2_taiprimates/D
 Diana,Trill,5,1.0,1.0,16000,9.179,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_05.wav
 Diana,Trill,6,1.0,1.0,16000,9.179,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_06.wav
 Diana,Trill,7,1.0,1.0,16000,9.179,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_07.wav
+Diana,Trill,8,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_08.wav
+Diana,Trill,9,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_09.wav
+Diana,Trill,10,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_10.wav
+Diana,Trill,11,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_11.wav
+Diana,Trill,12,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_12.wav
+Diana,Trill,13,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_13.wav
+Diana,Trill,14,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_14.wav
+Diana,Trill,15,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_15.wav
+Diana,Trill,16,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_16.wav
+Diana,Trill,17,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_17.wav
+Diana,Trill,18,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_18.wav
+Diana,Trill,19,1.0,1.0,16000,10.359,notebooks/eval/samples/audioldm2_taiprimates/Diana_Trill_19.wav
 Petaurista,Alarm,0,1.119,1.119,16000,9.38,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_00.wav
 Petaurista,Alarm,1,1.119,1.119,16000,9.38,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_01.wav
 Petaurista,Alarm,2,1.119,1.119,16000,9.38,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_02.wav
@@ -71,6 +167,18 @@ Petaurista,Alarm,4,1.119,1.119,16000,9.38,notebooks/eval/samples/audioldm2_taipr
 Petaurista,Alarm,5,1.119,1.119,16000,9.38,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_05.wav
 Petaurista,Alarm,6,1.119,1.119,16000,9.38,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_06.wav
 Petaurista,Alarm,7,1.119,1.119,16000,9.38,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_07.wav
+Petaurista,Alarm,8,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_08.wav
+Petaurista,Alarm,9,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_09.wav
+Petaurista,Alarm,10,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_10.wav
+Petaurista,Alarm,11,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_11.wav
+Petaurista,Alarm,12,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_12.wav
+Petaurista,Alarm,13,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_13.wav
+Petaurista,Alarm,14,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_14.wav
+Petaurista,Alarm,15,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_15.wav
+Petaurista,Alarm,16,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_16.wav
+Petaurista,Alarm,17,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_17.wav
+Petaurista,Alarm,18,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_18.wav
+Petaurista,Alarm,19,1.119,1.119,16000,10.692,notebooks/eval/samples/audioldm2_taiprimates/Petaurista_Alarm_19.wav
 Polykomus,Alarm,0,5.0,5.0,16000,22.221,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_00.wav
 Polykomus,Alarm,1,5.0,5.0,16000,22.221,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_01.wav
 Polykomus,Alarm,2,5.0,5.0,16000,22.221,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_02.wav
@@ -79,3 +187,15 @@ Polykomus,Alarm,4,5.0,5.0,16000,22.221,notebooks/eval/samples/audioldm2_taiprima
 Polykomus,Alarm,5,5.0,5.0,16000,22.221,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_05.wav
 Polykomus,Alarm,6,5.0,5.0,16000,22.221,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_06.wav
 Polykomus,Alarm,7,5.0,5.0,16000,22.221,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_07.wav
+Polykomus,Alarm,8,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_08.wav
+Polykomus,Alarm,9,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_09.wav
+Polykomus,Alarm,10,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_10.wav
+Polykomus,Alarm,11,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_11.wav
+Polykomus,Alarm,12,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_12.wav
+Polykomus,Alarm,13,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_13.wav
+Polykomus,Alarm,14,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_14.wav
+Polykomus,Alarm,15,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_15.wav
+Polykomus,Alarm,16,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_16.wav
+Polykomus,Alarm,17,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_17.wav
+Polykomus,Alarm,18,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_18.wav
+Polykomus,Alarm,19,5.0,5.0,16000,24.45,notebooks/eval/samples/audioldm2_taiprimates/Polykomus_Alarm_19.wav
