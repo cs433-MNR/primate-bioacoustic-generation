@@ -89,6 +89,15 @@ def build_model_palette(model_names: Sequence[str]) -> Dict[str, Any]:
     return palette
 
 
+def _finalize_figure(fig: plt.Figure, *, show: bool) -> Optional[plt.Figure]:
+    """Display and close `fig` when `show=True` (avoiding Jupyter double-render), else return it."""
+    if show:
+        plt.show()
+        plt.close(fig)
+        return None
+    return fig
+
+
 def _place_legend(
     ax: plt.Axes,
     n_items: int,
@@ -657,7 +666,7 @@ def plot_per_pair_joint_accuracy(
     xlabel: str = "AVEX Joint Accuracy (Species & Calltype Both Correct)",
     palette: Optional[Mapping[str, Any]] = None,
     show: bool = True,
-) -> plt.Figure:
+) -> Optional[plt.Figure]:
     """Grouped horizontal bar chart of per-pair Joint Accuracy across Real + all models."""
     pivot_j = bench_df.assign(pair=bench_df["species"] + " / " + bench_df["calltype"]).pivot(
         index="pair", columns="model_name", values=metric
@@ -691,9 +700,7 @@ def plot_per_pair_joint_accuracy(
     ax.set_title(title)
     _place_legend(ax, n_models, loc="lower right", fontsize=8.5, outside_threshold=5)
     plt.tight_layout()
-    if show:
-        plt.show()
-    return fig
+    return _finalize_figure(fig, show=show)
 
 
 def plot_confusion_matrices(
@@ -703,7 +710,7 @@ def plot_confusion_matrices(
     max_cols: int = 4,
     predicted_label: str = "AVEX Predicted",
     show: bool = True,
-) -> List[plt.Figure]:
+) -> Optional[List[plt.Figure]]:
     """Row-normalized Species & Calltype confusion matrices, auto-wrapped into legible rows."""
     if gen_models is None:
         if "codec" in bench_df.columns:
@@ -762,9 +769,11 @@ def plot_confusion_matrices(
         plt.tight_layout()
         if show:
             plt.show()
-        figs.append(fig)
+            plt.close(fig)
+        else:
+            figs.append(fig)
 
-    return figs
+    return None if show else figs
 
 
 def plot_distribution_and_fidelity(
@@ -774,7 +783,7 @@ def plot_distribution_and_fidelity(
     palette: Optional[Mapping[str, Any]] = None,
     title_prefix: str = "AVEX",
     show: bool = True,
-) -> plt.Figure:
+) -> Optional[plt.Figure]:
     """2-panel Distribution Shift (`FD_cos`, `MMD_cos x10`, `JSD`, `NDB/K`) & Manifold Fidelity/Diversity."""
     m_list = list(model_order) if model_order is not None else list(dist_df["model_name"])
     colors = palette if palette is not None else build_model_palette(m_list)
@@ -837,9 +846,7 @@ def plot_distribution_and_fidelity(
         bbox_to_anchor=(0.5, -0.04 * n_leg_rows - 0.02),
     )
     plt.tight_layout()
-    if show:
-        plt.show()
-    return fig
+    return _finalize_figure(fig, show=show)
 
 
 def plot_class_separation_heatmaps(
@@ -850,7 +857,7 @@ def plot_class_separation_heatmaps(
     max_cols: int = 4,
     suptitle: str = "Cross-Class Centroid Cosine Similarity (Uniformly Bright = Conditioning Collapse)",
     show: bool = True,
-) -> plt.Figure:
+) -> Optional[plt.Figure]:
     """10x10 cross-class centroid cosine similarity heatmaps, auto-wrapped into a clean grid."""
     names = list(model_order) if model_order is not None else list(sep_results.keys())
     n_panels = len(names)
@@ -901,9 +908,7 @@ def plot_class_separation_heatmaps(
     if im is not None:
         cbar_ax = fig.add_axes([0.95, 0.12, 0.015, 0.76])
         fig.colorbar(im, cax=cbar_ax, label="Cosine Similarity")
-    if show:
-        plt.show()
-    return fig
+    return _finalize_figure(fig, show=show)
 
 
 def plot_pca_projection(
@@ -916,7 +921,7 @@ def plot_pca_projection(
     max_cols: int = 4,
     suptitle: str = "2D PCA Projection vs. Real Class Centroids (X) — Collapse & Spread Check",
     show: bool = True,
-) -> plt.Figure:
+) -> Optional[plt.Figure]:
     """2D PCA projection fit on Real L2-normalized embeddings, auto-wrapped into a clean grid."""
     pca = PCA(n_components=2, random_state=seed).fit(l2_normalize_rows(real_eval_embs))
     real_c2d = pca.transform(real_centroids)
@@ -981,9 +986,7 @@ def plot_pca_projection(
     )
     fig.suptitle(suptitle, fontsize=12, y=1.01)
     plt.tight_layout()
-    if show:
-        plt.show()
-    return fig
+    return _finalize_figure(fig, show=show)
 
 
 def plot_memorization_histograms(
@@ -993,7 +996,7 @@ def plot_memorization_histograms(
     model_order: Optional[Sequence[str]] = None,
     max_cols: int = 4,
     show: bool = True,
-) -> plt.Figure:
+) -> Optional[plt.Figure]:
     """Per-model `d_train` vs. `d_eval` nearest-neighbor cosine distance histograms."""
     models = list(model_order) if model_order is not None else list(mem_details.keys())
     n_panels = len(models)
@@ -1040,9 +1043,7 @@ def plot_memorization_histograms(
         axes[r, c].axis("off")
 
     plt.tight_layout()
-    if show:
-        plt.show()
-    return fig
+    return _finalize_figure(fig, show=show)
 
 
 def plot_acoustic_drift(
@@ -1052,7 +1053,7 @@ def plot_acoustic_drift(
     model_order: Optional[Sequence[str]] = None,
     palette: Optional[Mapping[str, Any]] = None,
     show: bool = True,
-) -> plt.Figure:
+) -> Optional[plt.Figure]:
     """2-panel Relative Full-Band Acoustic W1 Drift + Mean >8 kHz HF Energy (%)."""
     m_list = list(model_order) if model_order is not None else list(ac_raw.keys())
     all_names = [real_label] + m_list
@@ -1109,9 +1110,7 @@ def plot_acoustic_drift(
     axes[1].set_title("High-Frequency Content (>8 kHz) by Model")
 
     plt.tight_layout()
-    if show:
-        plt.show()
-    return fig
+    return _finalize_figure(fig, show=show)
 
 
 def plot_cross_encoder_agreement(
@@ -1123,7 +1122,7 @@ def plot_cross_encoder_agreement(
     real_label: str = "Real (val)",
     model_order: Optional[Sequence[str]] = None,
     show: bool = True,
-) -> plt.Figure:
+) -> Optional[plt.Figure]:
     """2-panel AVEX (16 kHz) vs. Perch 2.0 (32 kHz) Joint Accuracy and Cosine MMD agreement."""
     gen_list = list(model_order) if model_order is not None else list(dist_df["model_name"])
     cmp_models = [real_label] + gen_list
@@ -1144,7 +1143,7 @@ def plot_cross_encoder_agreement(
     axes[0].set_xticklabels(cmp_models, rotation=rot, ha="right", fontsize=8.0)
     axes[0].set_ylim(0, 1.08)
     axes[0].set_ylabel("Joint Accuracy (higher is better)")
-    axes[0].set_title("RQ1 Cross-Encoder Agreement: AVEX vs. Perch 2.0")
+    axes[0].set_title("Cross-Encoder Agreement: AVEX vs. Perch 2.0")
     axes[0].legend(fontsize=8.5)
 
     xg = np.arange(len(gen_list))
@@ -1153,13 +1152,11 @@ def plot_cross_encoder_agreement(
     axes[1].set_xticks(xg)
     axes[1].set_xticklabels(gen_list, rotation=rot, ha="right", fontsize=8.0)
     axes[1].set_ylabel("Cosine MMD^2 (lower is better)")
-    axes[1].set_title("RQ2 Distribution Shift: AVEX vs. Perch 2.0")
+    axes[1].set_title("Distribution Shift: AVEX vs. Perch 2.0")
     axes[1].legend(fontsize=8.5)
 
     plt.tight_layout()
-    if show:
-        plt.show()
-    return fig
+    return _finalize_figure(fig, show=show)
 
 
 def plot_cfg_sweep(
@@ -1167,7 +1164,7 @@ def plot_cfg_sweep(
     *,
     palette: Optional[Mapping[str, Any]] = None,
     show: bool = True,
-) -> plt.Figure:
+) -> Optional[plt.Figure]:
     """Plot symmetric CFG guidance sweep across 1 or more models (AVEX, z_norm_std, diversity)."""
     sym_df = cfg_summary[cfg_summary["cfg_species"] == cfg_summary["cfg_call"]].copy()
     has_model_col = "model_name" in sym_df.columns
@@ -1236,9 +1233,7 @@ def plot_cfg_sweep(
             ax.legend(fontsize=8.5)
 
     plt.tight_layout()
-    if show:
-        plt.show()
-    return fig
+    return _finalize_figure(fig, show=show)
 
 
 def plot_solver_steps_sweep(
@@ -1247,7 +1242,7 @@ def plot_solver_steps_sweep(
     weights_filter: Optional[str] = "ema",
     palette: Optional[Mapping[str, Any]] = None,
     show: bool = True,
-) -> plt.Figure:
+) -> Optional[plt.Figure]:
     """2-panel ODE Solver efficiency (Joint Acc vs. NFE & Mean Joint Prob vs. Latency)."""
     df = steps_summary.copy()
     if weights_filter is not None and "weights" in df.columns:
@@ -1292,6 +1287,4 @@ def plot_solver_steps_sweep(
     _place_legend(axes[1], len(models) * max(1, df["solver"].nunique()), fontsize=8.2, outside_threshold=6)
 
     plt.tight_layout()
-    if show:
-        plt.show()
-    return fig
+    return _finalize_figure(fig, show=show)

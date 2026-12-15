@@ -5,4 +5,3 @@ TangoFlux LoRA v2 Large (Hybrid),LoRA (r=64),553.21,36.25,6.55,200,10,44100,1.02
 TangoFlux Full-Fine Tuning v2 (Hybrid),FullFT (audio),518.54,403.88,77.89,200,10,44100,1.02,11.71
 VampNet (Coarse + C2F),FullFT (coarse+c2f),608.52,608.52,100.0,200,10,44100,1.02,2.67
 F5-TTS (Full FT),FullFT (DiT),337.1,337.1,100.0,200,10,24000,1.02,1.31
-AudioLDM2 (taiprimates),UNet FT (ref),712.0,346.0,48.6,200,10,16000,1.04,13.16
