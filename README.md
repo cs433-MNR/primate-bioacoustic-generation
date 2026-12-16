@@ -1,5 +1,9 @@
 # Generative Audio Synthesis for Primate Vocalizations
 
+**Authors**: Mohamed Amine Dafer, Nicola Rauseo,  Ruhao Tian
+
+---
+
 Conditional generative audio synthesis across 6 Taï National Park primate species and 5 behavioral call types (10 active pairs, 2,686 annotated calls), developed for **EPFL CS-433 (Machine Learning — ML4Science)** in collaboration with the **Machine Learning Systems Lab (University of Neuchâtel, UNINE)**.
 
 We compare four generative audio paradigms under identical bout-grouped splits (`70 / 15 / 15`), MixIT-cleaned inputs, and a four-axis evaluation suite (16 kHz AVEX, 32 kHz Google Perch 2.0, distribution/memorization metrics, and full-band acoustics).
@@ -26,7 +30,8 @@ We compare four generative audio paradigms under identical bout-grouped splits (
 ├── data/                    # Local datasets & precomputed caches (gitignored)
 ├── docs/                    # Detailed CLI docs & per-model results
 ├── external/                # External repos (gitignored: external/bio-acoustics-main/)
-├── notebooks/               # Analysis, ablations, and cross-model evaluation notebooks (00..08)
+├── models/                  # Downloaded final checkpoints (.pt gitignored; see models/README.md)
+├── notebooks/               # Analysis, ablations, and cross-model evaluation notebooks (01..08)
 ├── out/                     # Checkpoints, generated audio, and logs (gitignored)
 ├── tests/                   # Smoke & unit tests (pytest)
 └── src/
@@ -54,6 +59,7 @@ Full end-to-end reproduction requires two **non-public assets** from the **Machi
 - **Taï Primate Corpus (`data/DataTaiNationalPark/`):** Non-public 48 kHz field recordings and annotations owned by UNINE and field collaborators.
 - **TaiPrimates Codebase (`external/bio-acoustics-main/`):** Currently non-public UNINE `taiprimates` repository, placed at `external/bio-acoustics-main/` before syncing dependencies (`pyproject.toml` installs it as an editable local source for the `tai-primate-m8` MixIT separator and pretrained 16 kHz AVEX probes).
 - **Open-Source Hugging Face Models:** AutoencoderOobleck (`stabilityai/stable-audio-open-1.0`) is gated — accept its terms on Hugging Face and authenticate via `uv run hf auth login`. Vocos (`charactr/vocos-mel-24khz`), TangoFlux (`declare-lab/TangoFlux`), F5-TTS (`SWivid/F5-TTS`), VampNet (`hugggof/vampnet`), and Perch 2.0 ONNX (`justinchuby/Perch-onnx`) download automatically on first run.
+- **Trained Model Checkpoints (`models/`):** The 6 final benchmarked models are hosted on [EPFL OneDrive](https://epflch-my.sharepoint.com/:f:/g/personal/nicola_rauseo_epfl_ch/IgBk9PPBSDtYS7ZBIClyjb4aARvNcyNb_e-BRJ2-G2MIht8?e=v0xyHK) (restricted to `@epfl.ch` accounts for academic review and conservation precautions). Download the `.pt` files into `models/` (see [`models/README.md`](models/README.md)); [`notebooks/08_eval.ipynb`](notebooks/08_eval.ipynb) automatically uses `models/` before falling back to local training runs in `out/`. Older intermediate ablation checkpoints (`04_dit.ipynb`, `05_tangoflux.ipynb`) are not hosted to save space and are available on request (or reproducible via [`docs/reproducibility.md`](docs/reproducibility.md)).
 
 ### 2. Python Environment
 
