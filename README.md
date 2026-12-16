@@ -76,6 +76,8 @@ pip install -r requirements.txt
 
 ## End-to-End Reproduction
 
+Full reproduction instruction in [docs/repdoducibility.md](docs/reproducibility.md).
+
 ### Step 1: Extract & Split Dataset
 Runs 22.05 kHz MixIT source separation (`tai-primate-m8`) with automatic spectral-gating fallback and generates the canonical bout-grouped stratified `70 / 15 / 15` split in `data/clips_mixit/index.csv` (see [`src/dataset/README.md`](src/dataset/README.md)):
 ```bash
@@ -138,7 +140,7 @@ uv run --with pdoc pdoc --docformat google -o docs/api \
   codec dataset dit eval f5tts finetune_common monitoring tangoflux utils vampnet viewer
 ```
 
-See [`docs/reproducibility.md`](docs/reproducibility.md) for the complete from-zero reproduction playbook covering every model version and config, and [`docs/`](docs/) for detailed CLI references and per-model notes.
+See [`docs/reproducibility.md`](docs/reproducibility.md) for the complete from-zero reproduction playbook covering every model version and config.
 
 ---
 

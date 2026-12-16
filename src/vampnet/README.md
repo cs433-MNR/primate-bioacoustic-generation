@@ -98,3 +98,9 @@ Each run writes `out/vampnet_samples/<tag>_<mode>/` in the shared layout:
   `val_masked_acc`, and use `best.pt`.
 * **Padding:** most of each 3 s window is silence padding. The *active* control channel tells the
   model where the call is. Use `train.loss_on_valid_only=true` to ignore the padding in the loss.
+
+## Reported Run & Ablation Notes
+
+* **Training runs:** Fine-tuned sequentially on an RTX 5090 (32 GB) for 50 epochs each (`lr=1e-5`, `adamw`, `ema_decay=0.999`, `seed=42`): `coarse` (`batch_size=16`, 20.5 min, best ep 50 `val_loss=3.420`) and `c2f` (`batch_size=20`, 16.2 min, best ep 50 `val_loss=3.790`).
+* **Prompt-mode & zero-shot ablation:** Preliminary 80-clip checks showed fine-tuning with the learned label control roughly doubled label-only (`none`) species accuracy over the unconditional original model (with a tendency toward `Campbelli`), while `vamp` audio-prompting mainly benefited the original model.
+* **Final benchmark:** See [`notebooks/08_eval.ipynb`](../../notebooks/08_eval.ipynb) and [`docs/reproducibility.md`](../../docs/reproducibility.md) for the standardized 200-clip held-out `test` evaluation.

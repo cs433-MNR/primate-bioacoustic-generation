@@ -78,3 +78,9 @@ Durations are drawn from real train calls of the same pair.
 * **Overfitting:** with ~2k clips, keep `train.lr` low (5e-6 … 2e-5) and use `best.pt` (lowest
   val loss) rather than `last.pt`.
 * **Text length:** F5 truncates the text to the number of mel frames, so keep `text.template` short.
+
+## Reported Run & Ablation Notes
+
+* **Training run:** 50 epochs (`lr=1e-5`, `batch_size=16`, `optimizer=adamw8bit`, `ema_decay=0`, `grad_checkpointing=true`, `seed=42`) on an RTX 4060 Laptop (8 GB) in 1 h 12 min; best checkpoint selected at epoch 36 (`val_loss=0.742`).
+* **Prompt-mode & zero-shot ablation:** Preliminary 80-clip checks showed fine-tuning improved species control over the speech-only original model, while adding a real-call audio prompt (`clip` mode) did not beat label-only (`none`) mode and produced occasional near-silent outputs.
+* **Final benchmark:** See [`notebooks/08_eval.ipynb`](../../notebooks/08_eval.ipynb) and [`docs/reproducibility.md`](../../docs/reproducibility.md) for the standardized 200-clip held-out `test` evaluation.

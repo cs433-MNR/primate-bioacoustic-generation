@@ -2,8 +2,6 @@
 
 End-to-end data preparation for primate vocalizations: extracting single-call clips from raw field recordings, assigning `train` / `val` / `test` splits, precomputing [codec](../codec/README.md) latents (and optional REPA teacher embeddings), and serving balanced batches to [`dit`](../dit/README.md).
 
-For the full CLI flag reference, see [`docs/dataset.md`](../../docs/dataset.md).
-
 ```text
 src/dataset/
 ├── __init__.py          # Package exports
