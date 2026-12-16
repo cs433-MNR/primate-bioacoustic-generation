@@ -1,11 +1,4 @@
-"""General AVEX-based classification evaluation for primate bioacoustics.
-
-Reusable across:
-- **Generative models** (e.g., `SmallAudioDiT` outputs from `dit.generation.synth`,
-  evaluating whether generated calls are classified as their conditioned species/call type)
-- **Neural audio codecs** (paired round-trip evaluation in `codec.codec_eval`)
-- **Saved `.wav` directories or in-memory PyTorch/NumPy waveform batches**
-"""
+"""General AVEX-based classification evaluation for primate bioacoustics."""
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 

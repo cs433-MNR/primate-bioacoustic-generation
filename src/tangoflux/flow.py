@@ -138,14 +138,13 @@ def tangoflux_flow_loss(
     )
 
     sq_err = (v_pred.float() - v_target.float()).pow(2).mean(dim=-1)  # (B, T_lat), https://github.com/declare-lab/TangoFlux/blob/164420faa2b3f8a28bb013ccde7006422a616fc7/tangoflux/model.py#L467-L473
-    # Normalize per clip first so short vocalizations (e.g., 0.7 s) receive the same
-    # gradient weight as long vocalizations (e.g., 8 s) within the same batch.
+    # Normalize per clip first so short vocalizations  receive the same gradient weight as long vocalizations within the same batch.
     valid_f = mask.float()
     valid_mse = (sq_err * valid_f).sum(dim=1) / valid_f.sum(dim=1).clamp(min=1.0)
     if pad_loss_weight <= 0.0:
         return valid_mse.mean()
 
-    # Combine per-clip valid MSE and per-clip silence/padding MSE with constant ratio
+    # Combine per-clip valid MSE and per-clip silence/padding MSE with constant ratio 
     # 1 : pad_loss_weight regardless of clip length, so 600+ silence frames never drown
     # out a short 15-frame vocalization while still anchoring frames [valid:645] to silence.
     pad_f = (~mask).float()
@@ -263,7 +262,7 @@ def sample_tangoflux_ode(
 
     effective_cfg = float(cfg_species) if (cfg_species is not None and not decomposed) else float(cfg_scale)
 
-    gen = torch.Generator(device="cpu")
+    gen = torch.Generator(device="cpu") # assure cross-device reproducibility and compatibility with MPS -> little costs 
     if seed is not None:
         gen.manual_seed(int(seed))
     eps = torch.randn((B, T_lat, C_lat), generator=gen, dtype=torch.float32).to(device=dev, dtype=model_dtype)

@@ -1,6 +1,6 @@
 """Reusable Weights & Biases (W&B) experiment monitor for bioacoustic generation models.
 
-Designed to be architecture-agnostic so it can be shared across any future generative architectures.
+Designed to be architecture-agnostic so it can be shared across any generative architectures.
 """
 
 from pathlib import Path

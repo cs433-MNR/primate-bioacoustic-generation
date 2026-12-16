@@ -188,8 +188,6 @@ def discover_tangoflux_checkpoints(
 ) -> list[dict[str, Any]]:
     """Scan one or more output directories (e.g., `out/tangoflux*`) for TangoFlux `.pt` checkpoints.
 
-    Supports both LoRA adapter checkpoints and full fine-tuning checkpoints (`full_finetune=True`).
-
     Args:
         roots: Directory path or sequence of directories to scan. When `None`, scans all
             `out/tangoflux*` directories under the current working directory.
@@ -411,7 +409,7 @@ def generate_latents(
         n_frames = max(1, math.ceil(resolved_duration * sr / stride))
 
     if prompt is not None:
-        # Free-text prompt path (e.g., zero-shot custom prompt verification)
+        # Free-text prompt path 
         text_enc_name = str(
             prompts_cfg_section.get("text_encoder_name", "google/flan-t5-large")
         )
@@ -773,7 +771,7 @@ def benchmark_model_pairs(
             )
             rows.append(metrics)
             audio_bank[(m_name, sp, ct)] = (wavs, sr)
-    return rows, audio_bank
+    return rows, audio_bank 
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:

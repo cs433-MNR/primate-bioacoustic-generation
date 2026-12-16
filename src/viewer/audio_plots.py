@@ -75,6 +75,7 @@ def plot_spectrogram(
     cmap: str = "magma",
     ax: Optional[Axes] = None,
     title: str = "Spectrogram (dB)",
+    max_freq_khz: Optional[float] = None,
     save_path: Optional[PathLike] = None,
 ) -> tuple[Figure, Axes]:
     """Plot log-magnitude STFT spectrogram in decibels.
@@ -103,6 +104,8 @@ def plot_spectrogram(
     ax.set_title(title)
     ax.set_xlabel("Time (s)")
     ax.set_ylabel("Frequency (kHz)")
+    if max_freq_khz is not None:
+        ax.set_ylim(0.0, float(max_freq_khz))
     if fig is not None:
         fig.colorbar(im, ax=ax, format="%+2.0f dB")
 

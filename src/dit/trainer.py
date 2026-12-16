@@ -1,9 +1,8 @@
 """Training script for `SmallAudioDiT` + Conditional Flow Matching on cached codec latents.
 
-Configured via Hydra (`configs/dit/dit.yaml`) and uses the shared `src/monitoring/` package
-for Weights & Biases metric and audio preview logging.
+See configurations in `configs/dit/`
 
-Example CLI usage (Hydra):
+Example CLI usage:
     python src/dit/trainer.py
     python src/dit/trainer.py wandb.enabled=true train.epochs=300
     python src/dit/trainer.py --config-name custom_dit

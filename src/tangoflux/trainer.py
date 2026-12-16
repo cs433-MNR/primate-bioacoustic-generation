@@ -372,7 +372,7 @@ def train(
     target_modules = [str(m) for m in target_modules_raw]
     full_finetune = bool(model_cfg.get("full_finetune", False))
     freeze_text_stream = bool(model_cfg.get("freeze_text_stream", True))
-    model = TangoFluxLoRAModel(
+    model = TangoFluxLoRAModel( #initialize model
         backbone,
         lora_r=int(model_cfg.get("lora_r", 16)),
         lora_alpha=int(model_cfg.get("lora_alpha", 16)),

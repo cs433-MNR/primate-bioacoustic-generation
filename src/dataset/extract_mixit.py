@@ -1,21 +1,13 @@
 """Extract and separate individual primate calls from `VocalSequences` using pretrained MixIT.
 
-Reuses:
-- `taiprimates.separation.MixITSeparator` (`mixit_m8_tai.pt`, including `read_window` and
-  built-in spectral-subtraction `postfilter=True`) to isolate calls from 5–10 kHz insect
-  choruses, birds, and steady wind directly on raw `VocalSequences`.
-- Shared annotation scanning, cosine edge-fading, peak normalization, `index.csv` writing,
-  and `raw_file`-grouped train/val/test splitting from `dataset.extract_denoise`.
-- Unified `soundfile` I/O and resampling from `utils.audio` and config helpers from `utils.utils`.
+Uses `taiprimates.separation.MixITSeparator` (`mixit_m8_tai.pt`, including `read_window` and built-in spectral-subtraction `postfilter=True`) to isolate calls from 5-10 kHz insect choruses, birds, and steady wind directly on raw `VocalSequences`.
 
-Outputs clips tailored for `dataset.encode` -> `CachedLatentDataset` -> `SmallAudioDiT`:
+Outputs clips with:
 - Clipped to `[begin - call_pad, end + call_pad]` (capped at `max_dur = 3.0s`)
 - Optional cosine edge fade (`fade_sec = 0.1s`) so zero-padding in `encode.py` is click-free
 - Float32 peak normalization to `0.9` (preventing quiet-clip quantization noise)
 - Optional spectral-gating fallback for species/clips where MixIT over-suppresses the call
-  (e.g., `Petaurista` or `keep_db < min_keep_db`)
-
-Supports Hydra CLI (`configs/dataset/extract_mixit.yaml`), direct `argparse` CLI, and Python API.
+  (`Petaurista` or `keep_db < min_keep_db`)
 """
 
 import argparse

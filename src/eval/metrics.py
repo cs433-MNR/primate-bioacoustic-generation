@@ -276,7 +276,6 @@ def cosine_similarity_metrics(
 ) -> Dict[str, float]:
     """Compute cosine-space alignment, fidelity, and diversity metrics (works even for small `N`).
 
-
     Cosine similarity: cos_sim(A, B) = A * B / (|A||B|)
 
     Returns:
@@ -393,7 +392,7 @@ def ndb_and_jsd(
     """Compute Number of Statistically-Different Bins (NDB) and Jensen-Shannon Divergence (JSD).
 
     Clusters `real_embs` once into `K` Voronoi bins via k-means, assigns `gen_embs` to the
-    same clusters, and compares the resulting real vs. generated bin histograms using:
+    same clusters, and compares the resulting realbin vs. generated  histograms using:
     - **NDB / K**: Two-sample proportion z-test per bin at significance level `alpha`
       (lower is better; `0.0` = no statistically different bins, `1.0` = all bins differ).
     - **JSD (base 2)**: Symmetrized, bounded `[0, 1]` Jensen-Shannon Divergence between the

@@ -1,17 +1,9 @@
 """Google Perch 2.0 bioacoustic embedding extraction and linear-probe evaluation.
 
-Provides an independent, 32 kHz (60 Hz - 16 kHz) multi-taxa bioacoustic embedding space
-(EfficientNet-B3, 1536-d) to complement AVEX (16 kHz BEATs Transformer, 768-d) in
-cross-model evaluation:
+Provides an independent, 32 kHz (60 Hz - 16 kHz) multi-taxa bioacoustic embedding space (EfficientNet-B3, 1536-d) to complement AVEX (16 kHz BEATs Transformer, 768-d) incross-model evaluation.
 
-- **Full-bandwidth coverage**: Captures primate harmonics up to 16 kHz (well above AVEX's
-  8 kHz Nyquist and covering the full 11.025 kHz Nyquist of 22.05 kHz MixIT recordings).
-- **Zero TensorFlow dependency**: Runs the ONNX export of Perch 2.0 (`justinchuby/Perch-onnx`)
-  via `onnxruntime` and `huggingface_hub`.
-- **Encoder-agnostic compatibility**: Returns `(N, 1536)` float32 arrays ready for all
-  distribution, diversity, and memorization metrics in `eval.metrics`, plus lightweight
-  scikit-learn linear probes (`fit_perch_probes` / `predict_perch_probes`) for an
-  independent RQ1 semantic controllability judge.
+Runs on ONNX export of Perch 2.0 via onxxruntime so that it does not have tensorflow dependencies that could conflict with pytorch. 
+
 """
 
 from __future__ import annotations
@@ -56,9 +48,7 @@ class PerchEmbedder:
         if arr.ndim == 1:
             arr = arr[None, :]
         if arr.ndim != 2 or arr.shape[1] != PERCH_WINDOW_SAMPLES:
-            raise ValueError(
-                f"Expected windows of shape (B, {PERCH_WINDOW_SAMPLES}), got {tuple(arr.shape)}."
-            )
+            raise ValueError(f"Expected windows of shape (B, {PERCH_WINDOW_SAMPLES}), got {tuple(arr.shape)}.")
         out = self.session.run([self.embedding_output_name], {self.input_name: arr})[0]
         return np.asarray(out, dtype=np.float32)
 
@@ -300,10 +290,8 @@ def extract_perch_embeddings(
     return np.asarray(np.stack(clip_embs, axis=0), dtype=np.float32)
 
 
-# ---------------------------------------------------------------------------
-# Independent linear probes on Perch 2.0 embeddings (RQ1 cross-encoder check)
-# ---------------------------------------------------------------------------
 
+# Independent linear probes on Perch 2.0 embeddings 
 
 def _encode_probe_labels(labels: Sequence[LabelItem], task: str) -> np.ndarray:
     return np.asarray(label_to_id(labels, task=normalize_task(task)), dtype=int)

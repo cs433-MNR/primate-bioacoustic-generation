@@ -1,14 +1,12 @@
 """Class-conditional Gaussian Mixture Model (GMM) density estimator and classifier for latents.
 
-Fits one Gaussian Mixture distribution `p(x | y = c)` per known class `c` in latent space
-(a generative Bayes / Mixture Discriminant Analysis model). Given a new or generated latent
-vector `x`, it computes:
+Fits one Gaussian Mixture distribution `p(x | y = c)` per known class `c` in latent space (a generative Bayes / Mixture Discriminant Analysis model). 
+Given a new or generated latent vector `x`, it computes:
 - Class-conditional log-likelihoods `log p(x | y = c)`
-- Posterior class probabilities `P(y = c | x)` via Bayes' rule
+- Posterior class probabilities `P(y = c | x)` via Bayes rule
 - Marginal log-likelihood `log p(x)` as an in-distribution / realism score
 
-Supports both 2D embeddings `(N, D)` (e.g., AVEX embeddings) and 3D codec latent sequences
-`(N, T_lat, D_lat)` with optional boolean `pad_mask` via temporal pooling.
+Supports both 2D embeddings `(N, D)` (e.g., AVEX embeddings) and 3D codec latent sequences `(N, T_lat, D_lat)` with optional boolean `pad_mask` via temporal pooling.
 """
 
 from typing import Any, Dict, List, Optional, Sequence

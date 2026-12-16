@@ -1,8 +1,8 @@
 """Interactive notebook audio player with synchronized waveform, spectrogram, and playhead.
 
-Renders a crisp matplotlib waveform + spectrogram (STFT or Mel, plus optional RMS intensity)
+Renders a matplotlib waveform + spectrogram (STFT or Mel, plus optional RMS intensity)
 paired with an HTML5 `<audio>` player, 60fps synchronized playhead, click/drag-to-seek,
-hover time tooltip, and playback-speed controls (0.5x–1.5x).
+hover time tooltip, and playback-speed controls (0.5x-1.5x).
 
 Works in VS Code Notebooks, JupyterLab, Jupyter Notebook, and Google Colab with zero extra
 dependencies beyond `matplotlib`, `soundfile`, `torch`/`torchaudio`, and `IPython`.

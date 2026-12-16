@@ -129,9 +129,6 @@ def load_audio(
 ) -> Tuple[torch.Tensor, int]:
     """Load or normalize audio from a file path, `AudioTuple`, or bare waveform.
 
-    Uses `soundfile.read` for file I/O, supporting optional slice loading via `frame_offset`
-    and `num_frames` without decoding the full file.
-
     Args:
         audio: File path (`str | Path`), `(waveform, sample_rate)` `AudioTuple`, or in-memory
             `torch.Tensor` / `np.ndarray`.
@@ -180,9 +177,6 @@ def save_audio(
     sr: Optional[int] = None,
 ) -> Path:
     """Save a `(T,)`, `(C, T)`, or `(1, C, T)` waveform (or `AudioTuple`) to disk via `soundfile`.
-
-    Automatically creates parent directories if needed. Accepts either a bare waveform plus
-    `sr` or a `(waveform, sr)` `AudioTuple` without needing a separate `sr` argument.
 
     Args:
         path (str | Path): Destination audio file path (e.g., `.wav`).

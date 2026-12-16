@@ -1,25 +1,11 @@
 """Deterministic, grouped & stratified train/val/test splitting for primate audio datasets.
 
 Defines splits once at the `index.csv` metadata level so every downstream component
-(neural audio codecs, cached latent normalization, DiT training, pretrained fine-tuning,
-and AVEX/GMM evaluation) shares the exact same held-out validation and test sets without
-data leakage.
+shares the exact same held-out validation and test sets without data leakage.
 
-Key guarantees:
-- **No recording leakage (default):** All clips originating from the same source recording
-  (`raw_file` / `RawFile` / `source_file` / `SequenceFile` / `recording` / filename stem)
-  are assigned to the same active split.
-- **Explicit rare-pair exclusion (`split="excluded"`):** Pairs with fewer than
-  `min_groups_per_pair` independent recordings (or listed in `exclude_pairs`) can be marked
-  `"excluded"` rather than deleted, preserving traceability while guaranteeing every active
-  `(species, calltype)` pair can populate `train`, `val`, and `test`.
-- **Stratified over `(species, calltype)` with post-placement optimization:** Uses
-  stratum-count-sorted multi-start greedy placement minimizing post-placement squared
-  relative error, followed by deterministic local move/swap refinement over atomic groups.
-- **Cross-directory canonical synchronization:** `export_split_manifest`,
-  `apply_split_manifest`, and `sync_splits_across_dirs` keep `clips_raw`,
-  `clips_denoised_075`, and `clips_mixit` locked to the exact same `clip_id -> split`
-  assignment with a SHA-256 manifest checksum.
+It guarantess no recording leakage (all clips from the same source recording are assigned to 
+the same active splits); explicity rare-pair exclusion; stratified over  `(species, calltype)` 
+with post-placement optimization; cross-directory canonicla synchronization.
 
 Example CLI usage:
     python src/dataset/split.py --clips_dir data/clips_mixit --min_groups_per_pair 3 --overwrite

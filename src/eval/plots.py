@@ -1,12 +1,6 @@
 """Unified evaluation metric aggregation and plotting utilities across notebooks.
 
-Shared across `04_dit.ipynb`, `05_tangoflux.ipynb`, and `08_eval.ipynb` so every model family
-and every evaluation split (`val` for model selection, `test` for final reporting) uses:
-
-1. **Identical per-model metric dictionaries & DataFrame schemas** (`evaluate_model_suite`,
-   `evaluate_perch_suite`, `summarize_avex_leaderboard`, `build_master_scorecard`).
-2. **Consistent colors, typography, and multi-model layouts** (automatic grid wrapping when
-   comparing many checkpoints, non-overlapping legends, and deterministic palettes).
+Shared across `04_dit.ipynb`, `05_tangoflux.ipynb`, and `08_eval.ipynb` so every model family and every evaluation split (`val` for model selection, `test` for final reporting) identical per-model metric dictionaries and df schemas, and consistent typography and colors.
 """
 
 from __future__ import annotations
@@ -45,10 +39,8 @@ ACOUSTIC_SHORT_LABELS: Dict[str, str] = {
 }
 
 
-# ---------------------------------------------------------------------------
-# 1. Plot styling, slugs & deterministic color palettes
-# ---------------------------------------------------------------------------
 
+# 1. Plot styling, slugs & deterministic color palettes
 
 def apply_eval_plot_style() -> None:
     """Apply consistent Matplotlib defaults across all evaluation notebooks."""
@@ -118,10 +110,7 @@ def _place_legend(
         ax.legend(loc=loc, fontsize=fontsize)
 
 
-# ---------------------------------------------------------------------------
 # 2. Shared split sampling & standardized per-model metric builders
-# ---------------------------------------------------------------------------
-
 
 def sample_split_rows(
     df_active: pd.DataFrame,
@@ -653,10 +642,7 @@ def build_master_scorecard(
     return master
 
 
-# ---------------------------------------------------------------------------
 # 3. Unified & layout-optimized plotting functions
-# ---------------------------------------------------------------------------
-
 
 def plot_per_pair_joint_accuracy(
     bench_df: pd.DataFrame,

@@ -384,7 +384,7 @@ def format_split_summary(
     group_by_source: bool = True,
     delimiter: Optional[str] = ";",
 ) -> str:
-    """Format a human-readable summary table of clip and recording-group counts."""
+    """Format a summary table of clip and recording-group counts."""
     summary_df, stats = split_summary_table(
         source,
         splits=splits,
@@ -446,11 +446,7 @@ def summarize_dataset(
     delimiter: Optional[str] = ";",
     print_summary: bool = True,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Load a dataset into pandas, optionally print its summary, and return `(df, summary_df)`.
-
-    Ideal for notebooks: gives you both the per-clip `df` (for histograms, duration plots,
-    filtering, etc.) and the aggregated `summary_df` (for stacked bar plots or tables).
-    """
+    """Load a dataset into pandas, print its summary, and return `(df, summary_df)`."""
     df = load_dataset_df(source, delimiter=delimiter)
     if splits is not None:
         df[split_col] = [str(s).strip().lower() for s in splits]

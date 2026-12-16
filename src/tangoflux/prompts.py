@@ -26,7 +26,7 @@ from utils.utils import resolve_device
 # Diana -> Cercopithecus diana (Diana monkey)
 # Petaurista -> Cercopithecus petaurista (lesser spot-nosed monkey)
 # Polykomus -> Colobus polykomos (king colobus monkey)
-DEFAULT_SPECIES_PROMPTS: dict[str, str] = {
+DEFAULT_SPECIES_PROMPTS: dict[str, str] = { # adapts to support text tokenizer
     "Atys": "sooty mangabey",
     "Badius": "western red colobus monkey",
     "Campbelli": "Campbell's monkey",

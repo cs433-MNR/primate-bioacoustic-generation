@@ -63,7 +63,7 @@ def _resolve_axes_dims_rope(
         raise ValueError(
             f"`attention_head_dim` must be an even integer >= 6 to build 3-axis RoPE, got {attention_head_dim}."
         )
-    # Split evenly into 3 even integers summing to attention_head_dim (used for tiny test models).
+    # Split evenly into 3 even integers summing to attention_head_dim.
     half_total = attention_head_dim // 2
     a0 = max(1, half_total // 8)
     rem = half_total - a0
@@ -297,7 +297,7 @@ def load_pretrained_tangoflux(
     weights_filename: str = "tangoflux.safetensors",
     config_filename: str = "config.json",
 ) -> TangoFluxBackbone:
-    """Download (or read locally) and strictly load pretrained TangoFlux weights.
+    """Download or read locally and strictly load pretrained TangoFlux weights.
 
     Any `text_encoder.*` keys present in `tangoflux.safetensors` are intentionally skipped
     because Flan-T5 embeddings are precomputed and cached separately via `tangoflux.prompts`.
