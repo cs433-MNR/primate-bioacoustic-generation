@@ -1,6 +1,6 @@
 # Generative Audio Synthesis for Primate Vocalizations
 
-**Authors**: Mohamed Amine Dafer, Nicola Rauseo,  Ruhao Tian
+**Authors**: Mohamed Amine Dafer, Nicola Rauseo, Ruhao Tian
 
 ---
 
