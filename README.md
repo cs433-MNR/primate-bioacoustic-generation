@@ -56,10 +56,12 @@ Requires **Python 3.12** (`.python-version`).
 
 ### 1. External Data & Repositories (Not Tracked in Git)
 Full end-to-end reproduction requires two **non-public assets** from the **Institute of Biology** and/or the **Machine Learning Systems** Lab (University of Neuchâtel, UNINE), both excluded from this repository (access must be requested directly from UNINE):
-- **Taï Primate Corpus (`data/DataTaiNationalPark/`):** Non-public 48 kHz field recordings and annotations owned by UNINE and field collaborators.
-- **TaiPrimates Codebase (`external/bio-acoustics-main/`):** Currently non-public UNINE `taiprimates` repository, placed at `external/bio-acoustics-main/` before syncing dependencies (`pyproject.toml` installs it as an editable local source for the `tai-primate-m8` MixIT separator and pretrained 16 kHz AVEX probes).
-- **Open-Source Hugging Face Models:** AutoencoderOobleck (`stabilityai/stable-audio-open-1.0`) is gated — accept its terms on Hugging Face and authenticate via `uv run hf auth login`. Vocos (`charactr/vocos-mel-24khz`), TangoFlux (`declare-lab/TangoFlux`), F5-TTS (`SWivid/F5-TTS`), VampNet (`hugggof/vampnet`), and Perch 2.0 ONNX (`justinchuby/Perch-onnx`) download automatically on first run.
-- **Trained Model Checkpoints (`models/`):** The 6 final benchmarked models are hosted on [EPFL OneDrive](https://epflch-my.sharepoint.com/:f:/g/personal/nicola_rauseo_epfl_ch/IgBk9PPBSDtYS7ZBIClyjb4aARvNcyNb_e-BRJ2-G2MIht8?e=v0xyHK) (restricted to `@epfl.ch` accounts for academic review and conservation precautions). Download the `.pt` files into `models/` (see [`models/README.md`](models/README.md)); [`notebooks/08_eval.ipynb`](notebooks/08_eval.ipynb) automatically uses `models/` before falling back to local training runs in `out/`. Older intermediate ablation checkpoints (`04_dit.ipynb`, `05_tangoflux.ipynb`) are not hosted to save space and are available on request (or reproducible via [`docs/reproducibility.md`](docs/reproducibility.md)).
+1. **Taï Primate Corpus (`data/DataTaiNationalPark/`):** Non-public 48 kHz field recordings and annotations owned by UNINE and field collaborators.
+2. **TaiPrimates Codebase (`external/bio-acoustics-main/`):** Currently non-public UNINE `taiprimates` repository, placed at `external/bio-acoustics-main/` before syncing dependencies (`pyproject.toml` installs it as an editable local source for the `tai-primate-m8` MixIT separator and pretrained 16 kHz AVEX probes).
+3. **Open-Source Hugging Face Models:** AutoencoderOobleck (`stabilityai/stable-audio-open-1.0`) is gated — accept its terms on Hugging Face and authenticate via `uv run hf auth login`. Vocos (`charactr/vocos-mel-24khz`), TangoFlux (`declare-lab/TangoFlux`), F5-TTS (`SWivid/F5-TTS`), VampNet (`hugggof/vampnet`), and Perch 2.0 ONNX (`justinchuby/Perch-onnx`) download automatically on first run.
+
+> [!IMPORTANT]
+> **Pre-trained Checkpoints (`models/`):** The 6 final benchmarked models (7 `.pt` files, ~4.1 GB) are hosted on [EPFL OneDrive](https://epflch-my.sharepoint.com/:f:/g/personal/nicola_rauseo_epfl_ch/IgBk9PPBSDtYS7ZBIClyjb4aARvNcyNb_e-BRJ2-G2MIht8?e=v0xyHK) (`@epfl.ch` access). Place them in `models/` (see [`models/README.md`](models/README.md)) to run synthesis or [`notebooks/08_eval.ipynb`](notebooks/08_eval.ipynb) directly without retraining. Intermediate ablation checkpoints (`04_dit.ipynb`, `05_tangoflux.ipynb`) are excluded to save space and available on request
 
 ### 2. Python Environment
 
@@ -85,7 +87,8 @@ pip install -r requirements.txt
 Full reproduction instruction in [docs/repdoducibility.md](docs/reproducibility.md).
 
 ### Step 1: Extract & Split Dataset
-Runs 22.05 kHz MixIT source separation (`tai-primate-m8`) with automatic spectral-gating fallback and generates the canonical bout-grouped stratified `70 / 15 / 15` split in `data/clips_mixit/index.csv` (see [`src/dataset/README.md`](src/dataset/README.md)):
+Runs 22.05 kHz MixIT source separation (`tai-primate-m8`, TaiPrimates Codebase) with automatic spectral-gating fallback and generates the canonical bout-grouped stratified `70 / 15 / 15` split in `data/clips_mixit/index.csv` (see [`src/dataset/README.md`](src/dataset/README.md)):
+
 ```bash
 uv run primate-mixit
 # Spectral-gating baseline (optional):
