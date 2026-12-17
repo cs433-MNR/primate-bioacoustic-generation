@@ -4,7 +4,7 @@
 
 ---
 
-Conditional generative audio synthesis across 6 Taï National Park primate species and 5 behavioral call types (10 active pairs, 2,686 annotated calls), developed for **EPFL CS-433 (Machine Learning — ML4Science)** in collaboration with the **Machine Learning Systems Lab (University of Neuchâtel, UNINE)**.
+Conditional generative audio synthesis across 6 Taï National Park primate species and 5 behavioral call types (10 active pairs, 2,686 annotated calls), developed for ML4Science for the course EPFL CS-433 (Machine Learning) in collaboration with **Machine Learning Systems (University of Neuchâtel, UNINE)**.
 
 We compare four generative audio paradigms under identical bout-grouped splits (`70 / 15 / 15`), MixIT-cleaned inputs, and a four-axis evaluation suite (16 kHz AVEX, 32 kHz Google Perch 2.0, distribution/memorization metrics, and full-band acoustics).
 
